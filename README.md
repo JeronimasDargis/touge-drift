@@ -18,7 +18,7 @@ Open the address it prints, normally http://localhost:5173. In Conductor, use th
 | `npm run dev` | Starts the game with live reload |
 | `npm run build` | Checks types and builds to `dist` |
 | `npm run preview` | Serves the build |
-| `npm test` | Runs the car, track, guardrail, score, rival and police tests |
+| `npm test` | Runs the car, track, guardrail, score, rival, police and damage tests |
 
 ## Controls
 
@@ -67,9 +67,22 @@ Three patrol cars wait in lay-bys beside the bends, in different places each run
 
 A busted run does not count towards your best score.
 
+## Damage
+
+Every knock counts, and harder ones count for much more. The body dents where it was hit. Bumpers, bonnet, doors and wings hang loose, then come off, and a smashed headlight goes dark. Leaning on the rail wears the car down too: riding it round one hairpin costs about a quarter of the car.
+
+The car at the bottom left shows its condition and where it is hurt. Damage at the front costs engine power, a bent corner makes the car pull to that side and grip less, and the engine starts to smoke at about half. At 0% it dies, the car rolls to a stop and the run is over.
+
+- **Tapping R** puts you back on the road as you are. It mends nothing.
+- **Holding R**, or starting again after a wreck, gives you a repaired car.
+- The rival and the patrol cars take damage the same way, though they shrug off more of their own mistakes. Hit a patrol car hard enough and it is out of the chase.
+- Other cars alone cannot wreck you. They can batter you down to 15%, and a rail does the rest.
+
+A wrecked run does not count towards your best score. To play without damage, set **Overall damage** to 0 in the tuning panel.
+
 ## Tuning
 
-Every handling and camera value is in [`src/sim/tuning.ts`](src/sim/tuning.ts), with its default, range and label. Press T in the game to change them live. Changes are kept in your browser; **Copy values** gives you the ones that differ, to paste back into the file, and **Back to defaults** clears them. Handling is kept separately for each car, and the Contact, Rival, Police and Camera values are shared. The Wren's own handling defaults are in `src/cars/wren.ts`.
+Every handling and camera value is in [`src/sim/tuning.ts`](src/sim/tuning.ts), with its default, range and label. Press T in the game to change them live. Changes are kept in your browser; **Copy values** gives you the ones that differ, to paste back into the file, and **Back to defaults** clears them. Handling is kept separately for each car, and the Contact, Damage, Rival, Police and Camera values are shared. The Wren's own handling defaults are in `src/cars/wren.ts`.
 
 Good ones to start with:
 
@@ -78,6 +91,7 @@ Good ones to start with:
 - **Peak torque**: how easily power holds a slide.
 - **Countersteer help** and **Slide steadiness**: how much the game helps. At zero, with **Spin help** also at zero, you are on your own.
 - **Cornering pace**, under Police: how hard a chase is once the opening sprint is over. **Far enough to lose them** and **Time close to be busted** matter nearly as much.
+- **Overall damage**, under Damage: how fragile everybody is. **Speed into a rail that wrecks outright** sets how much a hard hit costs, and **Wear from scraping** what leaning on the rail costs.
 
 ## How the car works
 
@@ -85,17 +99,19 @@ The car is a rear-wheel-drive model with one tyre per axle, stepped 120 times a 
 
 The rival and the patrol cars run the same model through a scripted driver that only has the wheel, pedals and handbrake. Cars touch as a row of circles, pushed apart softly with a limit on how far a nudge can turn them.
 
+Damage is kept by the simulation as overall wear, eight body areas and a list of dents, so it is the same at any frame rate. The drawing bends the body from that list: every point moves by a fixed rule, so panels crease without gaps and the ink lines follow. Lost panels are the car's own pieces on loan and fragments come from a fixed pool, so restarting never adds anything.
+
 ## Where things live
 
 | Path | Contents |
 | --- | --- |
-| `src/sim` | Car, tyres, track, guardrails, contact, rival, police, score and run. No drawing, so it runs in tests |
+| `src/sim` | Car, tyres, track, guardrails, contact, damage, rival, police, score and run. No drawing, so it runs in tests |
 | `src/cars` | One data file per car: gearing, size, tuning changes and body shape |
-| `src/render` | Road, mountain, sky, car models and their lights, camera, effects and the ink pass |
+| `src/render` | Road, mountain, sky, car models with their bodywork and lights, debris, camera, effects and the ink pass |
 | `src/ui`, `src/audio.ts`, `src/input.ts` | HUD, tuning panel, sound and controls |
 
 - **Several cars:** each `Car` keeps its own state and takes a plain `{ steer, throttle, brake, handbrake }` input. Nothing is shared between them.
-- **Another car:** write a `CarSpec` next to `src/cars/coupe.ts` and add it to the list in `src/cars/index.ts`. Its `pilot` values teach the scripted driver how to handle it.
+- **Another car:** write a `CarSpec` next to `src/cars/coupe.ts` and add it to the list in `src/cars/index.ts`. Its `pilot` values teach the scripted driver how to handle it, and its `door` says where the bodywork is cut.
 - **The road:** `track.at(s)` gives position, direction, curvature, gradient and width at any distance along the pass, `track.locate(x, z)` goes the other way, `track.corners` lists the bends and `track.layBys` lists the places a patrol car can park.
 
 Adding `?demo` to the address lets a scripted driver take the wheel, and `?car=wren` or `?car=coupe` picks the car. `?debug` puts the running game on `window.touge` for scripted checks.
