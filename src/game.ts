@@ -5,10 +5,12 @@ import { COUPE } from './cars/coupe';
 import { PATROL } from './cars/patrol';
 import type { CarSpec } from './cars/spec';
 import { Input, type Command } from './input';
+import type { PanelName } from './render/bodywork';
 import { BEACONS } from './render/carModel';
 import { CarView, HALOS_PER_CAR, HEAD_COLOUR, type SharedEffects } from './render/carView';
 import { ChaseCamera } from './render/chaseCamera';
-import { Halos, SkidMarks, Smoke, Sparks, lightCone } from './render/effects';
+import { Debris } from './render/debris';
+import { Halos, SCRAPE, SkidMarks, Smoke, Sparks, lightCone } from './render/effects';
 import { Ground } from './render/ground';
 import { InkPass } from './render/post';
 import { buildLamps, buildSigns, buildTrees, type Lamp } from './render/props';
@@ -26,8 +28,14 @@ import { TuningPanel, loadTuning } from './ui/panel';
 
 const BEST = 'touge-drift.best';
 const CHOICE = 'touge-drift.car';
+const PANELS: Record<PanelName, string> = {
+  bonnet: 'bonnet', boot: 'boot lid', frontBumper: 'front bumper', rearBumper: 'rear bumper', leftDoor: 'left door',
+  rightDoor: 'right door', leftWing: 'left wing', rightWing: 'right wing', leftMirror: 'left mirror', rightMirror: 'right mirror',
+};
 const LAMP_LIGHTS = 3;
 const PATROLS = 3;
+/** Brightness of the player's headlights with both working. */
+const HEADLIGHT = 190;
 const LAMP_COLOUR = new THREE.Color(0xffc27a);
 const TAIL_COLOUR = new THREE.Color(0xff3524);
 
@@ -53,12 +61,14 @@ export class Game {
   /** Matches run.others. */
   private them: CarView[] = [];
   private readonly smoke: Smoke;
+  private readonly scrapes: SkidMarks;
+  private readonly debris: Debris;
   private readonly sparks: Sparks;
   private readonly skids: SkidMarks;
   private readonly carHalos: Halos;
   private readonly sky = buildSky();
   private readonly moon = new THREE.DirectionalLight(0x9db8ff, 1.35);
-  private readonly heads = new THREE.SpotLight(HEAD_COLOUR, 190, 100, 0.56, 0.6, 1.15);
+  private readonly heads = new THREE.SpotLight(HEAD_COLOUR, HEADLIGHT, 100, 0.56, 0.6, 1.15);
   private readonly tailLight = new THREE.PointLight(TAIL_COLOUR, 0, 9, 1.6);
   /** One real light stands in for whichever roof lights are nearest. */
   private readonly beaconLight = new THREE.PointLight(0xffffff, 0, 30, 1.3);
@@ -117,7 +127,11 @@ export class Game {
     this.carHalos = new Halos(this.overlay, depth, cars * HALOS_PER_CAR);
     this.smoke = new Smoke(this.overlay, depth);
     this.sparks = new Sparks(this.overlay, depth);
-    const fx: SharedEffects = { halos: this.carHalos, skids: this.skids, smoke: this.smoke };
+    this.scrapes = new SkidMarks(this.scene, cars, SCRAPE);
+    this.debris = new Debris(this.scene, track);
+    const fx: SharedEffects = {
+      halos: this.carHalos, skids: this.skids, smoke: this.smoke, sparks: this.sparks, scrapes: this.scrapes, debris: this.debris,
+    };
     const view = (spec: CarSpec, slot: number): CarView => {
       const v = new CarView(spec, slot, fx, depth);
       this.scene.add(v.model.root);
@@ -187,9 +201,16 @@ export class Game {
     // The demo driver's standard habits were found in the Coupe.
     this.pilot = this.demo ? new Autopilot(spec === COUPE ? {} : spec.pilot) : null;
     this.panel.bind(spec, tuning);
-    this.skids.clear();
-    this.smoke.clear();
+    this.sweep();
     this.chase.snap();
+  }
+
+  /** Clears everything the last run left lying about. */
+  private sweep(): void {
+    this.skids.clear();
+    this.scrapes.clear();
+    this.smoke.clear();
+    this.debris.clear();
   }
 
   /** Changes car on the title card. */
@@ -237,8 +258,7 @@ export class Game {
       return;
     } else if (c === 'restart' || (c === 'reset' && this.run.over)) {
       this.run.restart();
-      this.skids.clear();
-      this.smoke.clear();
+      this.sweep();
       this.chase.snap();
       this.hud.show(null, this.run);
     } else if (c === 'reset') {
@@ -276,6 +296,7 @@ export class Game {
       this.leaveMarks(dt);
       this.smoke.update(dt);
       this.sparks.update(dt);
+      this.debris.update(dt);
       this.hud.update(dt, this.run);
       this.flash *= Math.exp(-dt * 14);
     }
@@ -288,6 +309,7 @@ export class Game {
       flash: this.flash,
     });
     this.skids.sent();
+    this.scrapes.sent();
   }
 
   /** Lowers the drawing resolution a notch if the machine cannot keep up. */
@@ -323,7 +345,7 @@ export class Game {
           this.sound.chime(0);
         }
       } else if (e.kind === 'lost') {
-        if (e.points >= 100 && e.reason !== 'busted') hud.toast(e.reason === 'spin' ? 'Spun out, drift lost' : 'Hit the rail, drift lost', 'bad');
+        if (e.points >= 100 && e.reason !== 'busted' && e.reason !== 'wrecked') hud.toast(e.reason === 'spin' ? 'Spun out, drift lost' : 'Hit the rail, drift lost', 'bad');
       } else if (e.kind === 'chase') {
         hud.toast('They saw that. Lose them!', 'bad');
       } else if (e.kind === 'escaped') {
@@ -331,6 +353,14 @@ export class Game {
         this.sound.chime(4);
       } else if (e.kind === 'busted') {
         hud.show('busted', run);
+      } else if (e.kind === 'knockout') {
+        hud.toast(e.last ? 'Patrol car knocked out. You are clear' : 'Patrol car knocked out');
+        this.sound.chime(4);
+      } else if (e.kind === 'breakdown') {
+        hud.toast('The engine has died', 'bad');
+        this.sound.crunch(1);
+      } else if (e.kind === 'wrecked') {
+        hud.show('wrecked', run);
       } else {
         this.finish();
       }
@@ -355,9 +385,13 @@ export class Game {
     const road = run.track.at(run.s);
     this.me.visible = true;
     this.me.place(dt, run, pose);
+    if (this.me.shed) {
+      this.hud.toast(`Lost the ${PANELS[this.me.shed]}`, 'bad');
+      this.sound.crunch(0.6);
+    }
     const { root } = this.me.model;
     if (this.waiting) this.chase.showcase(this.clock, run, pose);
-    else if (run.busted) this.chase.arrest(this.clock, run, pose);
+    else if (run.busted || this.hud.showing === 'wrecked') this.chase.arrest(this.clock, run, pose);
     else this.chase.update(dt, run, pose);
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
@@ -373,7 +407,10 @@ export class Game {
     this.heads.target.updateMatrixWorld();
     const braking = run.car.out.braking;
     this.tailLight.position.copy(at(0, 0.5, -3.1));
-    this.tailLight.intensity = braking ? 4.5 : 1.4;
+    const { dark } = this.me.model;
+    const lamps = (dark[0] ? 0 : 0.5) + (dark[1] ? 0 : 0.5);
+    this.heads.intensity = HEADLIGHT * (0.14 + 0.86 * lamps);
+    this.tailLight.intensity = (braking ? 4.5 : 1.4) * (dark[2] && dark[3] ? 0 : 1);
     this.me.glare(camera.position, run, pose);
     this.beaconLight.intensity = 0;
     let nearest = 70;
@@ -382,7 +419,7 @@ export class Game {
       const view = this.them[i];
       if (o instanceof Patrol) {
         view.alarm = o.state === 'chasing';
-        view.lit = o.state !== 'parked';
+        view.lit = o.state !== 'parked' && o.state !== 'knocked out';
       }
       view.clear(camera.position, p);
       view.place(dt, o, p);

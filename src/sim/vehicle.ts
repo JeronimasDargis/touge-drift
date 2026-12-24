@@ -25,6 +25,10 @@ export class Vehicle {
   touchingRail = false;
   contactX = 0;
   contactZ = 0;
+  /** Which way the rail last pushed back, and how long ago, s. */
+  contactNX = 0;
+  contactNZ = 0;
+  sinceRail = 9;
   private slope: Slope = { x: 0, z: 0 };
   private before: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -54,9 +58,13 @@ export class Vehicle {
   settle(dt: number): RailContact {
     const contact = collideWithRails(this.car, this.track, this.s, dt);
     this.touchingRail = contact.touching;
+    this.sinceRail += dt;
     if (contact.touching) {
       this.contactX = contact.x;
       this.contactZ = contact.z;
+      this.contactNX = contact.nx;
+      this.contactNZ = contact.nz;
+      this.sinceRail = 0;
     }
     const c = this.car.state;
     const at = this.track.locate(c.x, c.z, this.s);

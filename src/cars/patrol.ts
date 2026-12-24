@@ -60,6 +60,7 @@ export const PATROL: CarSpec = {
       [-1.42, BELT + 0.02],
     ],
     cabinWidth: [0.77, 0.62],
+    door: [-0.25, 0.74],
     windows: [
       [[0.68, BELT + 0.045], [0.28, ROOF - 0.07], [-0.2, ROOF - 0.07], [-0.2, BELT + 0.045]],
       [[-0.29, BELT + 0.045], [-0.29, ROOF - 0.07], [-0.82, ROOF - 0.07], [-1.12, BELT + 0.05]],

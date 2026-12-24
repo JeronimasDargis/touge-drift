@@ -1,4 +1,5 @@
 import { CARS } from '../cars';
+import type { Area } from '../sim/damage';
 import type { Run } from '../sim/run';
 import { defaultTuning } from '../sim/tuning';
 
@@ -7,6 +8,12 @@ const DEG = 180 / Math.PI;
 function time(t: number): string {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`;
+}
+
+/** What is left of the car, as a whole percentage. Only a wreck shows 0. */
+function condition(run: Run): number {
+  const { wear } = run.damage;
+  return wear >= 1 ? 0 : Math.max(1, Math.round((1 - wear) * 100));
 }
 
 const number = new Intl.NumberFormat('en-GB');
@@ -23,7 +30,26 @@ const KEYS: [string, string][] = [
   ['M', 'Sound on or off'],
 ];
 
-export type Card = 'title' | 'paused' | 'finish' | 'busted' | null;
+export type Card = 'title' | 'paused' | 'finish' | 'busted' | 'wrecked' | null;
+
+/** The car from above, nose up, in the eight areas that take damage. */
+const AREA_SHAPES: Record<Area, string> = {
+  front: 'M15 3h26v15H15z',
+  frontLeft: 'M13 4v26H3V12q1-7 10-8z',
+  frontRight: 'M43 4v26h10V12q-1-7-10-8z',
+  left: 'M3 32h9v38H3z',
+  right: 'M44 32h9v38h-9z',
+  rearLeft: 'M3 72h10v26q-9-1-10-6z',
+  rearRight: 'M53 72H43v26q9-1 10-6z',
+  rear: 'M15 86h26v13H15z',
+};
+
+/** Sound, then amber, then red. */
+function shade(hurt: number): string {
+  const mix = (a: number[], b: number[], t: number): string => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join()})`;
+  const [sound, amber, red] = [[84, 98, 148], [246, 177, 61], [255, 60, 66]];
+  return hurt < 0.35 ? mix(sound, amber, Math.max(0, hurt - 0.03) / 0.32) : mix(amber, red, Math.min(1, (hurt - 0.35) / 0.4));
+}
 
 /** Speed, drift angle, score and the cards shown over the game. */
 export class Hud {
@@ -31,6 +57,7 @@ export class Hud {
   private readonly root: HTMLElement;
   private toastLeft = 0;
   private card: Card = null;
+  private readonly areas: [Area, SVGElement][] = [];
   private shown: Record<string, string> = {};
 
   /** `act` gets a car's number when one is clicked, or a command. */
@@ -67,9 +94,17 @@ export class Hud {
         <div class="kmh"><b data-id="kmh">0</b><small>km/h</small></div>
         <div class="revs"><i data-id="revs"></i></div>
       </div>
+      <div class="state" data-id="state">
+        <svg viewBox="0 0 56 102" aria-hidden="true">
+          <path d="M15 20h26v64H15z" class="cabin" />
+          ${Object.entries(AREA_SHAPES).map(([a, d]) => `<path d="${d}" data-area="${a}" />`).join('')}
+        </svg>
+        <div><small>Condition</small><b data-id="condition">100%</b><em data-id="fault"></em></div>
+      </div>
       <div class="muted" data-id="muted" hidden>Sound off</div>
       <div class="card" data-id="card" hidden></div>`;
     root.querySelectorAll<HTMLElement>('[data-id]').forEach((e) => (this.el[e.dataset.id!] = e));
+    root.querySelectorAll<SVGElement>('[data-area]').forEach((e) => this.areas.push([e.dataset.area as Area, e]));
     this.el.card.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
@@ -93,6 +128,11 @@ export class Hud {
     this.toastLeft = 1.5;
   }
 
+  /** The card on show, if any. */
+  get showing(): Card {
+    return this.card;
+  }
+
   mute(off: boolean): void {
     this.el.muted.hidden = !off;
   }
@@ -109,7 +149,7 @@ export class Hud {
       <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road.</p>`;
     if (card === 'title') {
       e.innerHTML = `<h1><span>峠</span>Touge Drift</h1>
-        <p class="lead">Race a rival down the pass and link the drifts. Slide past a patrol car and it comes after you.</p>
+        <p class="lead">Race a rival down the pass and link the drifts. Slide past a patrol car and it comes after you. Every knock hurts the car.</p>
         <div class="cars" role="group" aria-label="Choose your car">${CARS.map((c, i) => {
           const t = defaultTuning(c.tuning);
           return `<button type="button" data-car="${i}" aria-pressed="${i === picked}"><b>${c.name}</b>
@@ -127,12 +167,20 @@ export class Hud {
         <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
         <div><small>Time</small><b>${time(run.time)}</b></div></div>
         <p class="go">Press R to go again, C to change car</p>`;
+    } else if (card === 'wrecked') {
+      e.innerHTML = `<h2 class="bust">Wrecked</h2>
+        <p class="lead">The car has taken all it can. The next run starts with a repaired one. A wrecked run does not count towards your best score.</p>
+        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
+        <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
+        <div><small>Time</small><b>${time(run.time)}</b></div></div>
+        <p class="go">Press R to go again, C to change car</p>`;
     } else {
       const best = run.score.total >= bestRun && run.score.total > 0;
       e.innerHTML = `<h2>Bottom of the pass</h2>
         <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
         <div><small>Best drift</small><b>${number.format(run.score.best)}</b></div>
-        <div><small>Time</small><b>${time(run.time)}</b></div></div>
+        <div><small>Time</small><b>${time(run.time)}</b></div>
+        <div><small>Condition</small><b>${condition(run)}%</b></div></div>
         <p class="lead">${best ? 'Your best score so far.' : `Your best score is ${number.format(bestRun)}.`}</p>
         <p class="go">Press R to go again, C to change car</p>`;
     }
@@ -161,10 +209,11 @@ export class Hud {
       this.el.mark.style.left = `${(Math.min(1, Math.max(0, there)) * 100).toFixed(2)}%`;
       const gap = Math.round(rival.gap);
       const where = Math.abs(gap) < 4 ? 'alongside' : `${Math.abs(gap)} m ${gap > 0 ? 'ahead' : 'behind'}`;
-      this.text('rival', rival.finished ? 'Rival is down' : `Rival ${where}`);
+      this.text('rival', rival.finished ? 'Rival is down' : `Rival ${rival.damage.wrecked ? 'broken down, ' : ''}${where}`);
     }
 
     this.heat(run);
+    this.wear(run);
 
     const active = score.running > 4;
     this.el.drift.classList.toggle('on', active);
@@ -174,6 +223,30 @@ export class Hud {
       this.text('multiplier', `×${score.multiplier}`);
     }
     if (this.toastLeft > 0 && (this.toastLeft -= dt) <= 0) this.el.toast.classList.remove('show');
+  }
+
+  /** How the car is: overall, where it is hurt, and what that is doing. */
+  private wear(run: Run): void {
+    const { damage } = run;
+    const left = condition(run);
+    this.text('condition', `${left}%`);
+    this.el.state.classList.toggle('bad', left <= 30);
+    for (const [area, e] of this.areas) {
+      const colour = shade(damage.areas[area]);
+      if (this.shown[area] === colour) continue;
+      this.shown[area] = colour;
+      e.style.fill = colour;
+    }
+    const { power, pull, gripFront, gripRear } = damage.faults;
+    const degrees = Math.abs(pull) * DEG;
+    const faults: [number, string][] = [
+      [(1 - power) * 2, power <= 0 ? 'Engine dead' : `Engine down ${Math.round((1 - power) * 100)}%`],
+      [degrees / 2, `Pulls ${pull > 0 ? 'left' : 'right'}`],
+      [(1 - gripFront) * 5, 'Front wheel bent'],
+      [(1 - gripRear) * 5, 'Rear wheel bent'],
+    ];
+    const worst = faults.reduce((a, b) => (b[0] > a[0] ? b : a));
+    this.text('fault', worst[0] > 0.14 ? worst[1] : '');
   }
 
   /** The chase panel: who is near, how close to busted, how close to clear. */

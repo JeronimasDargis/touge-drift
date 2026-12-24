@@ -42,6 +42,8 @@ export interface CarBody {
   cabin: [SidePoint, SidePoint, SidePoint, SidePoint];
   /** Half width of the cabin at its foot and at the roof. */
   cabinWidth: [number, number];
+  /** Where the front doors end and begin, along the car. */
+  door: [number, number];
   /** Side windows, front to back. */
   windows: SidePoint[][];
   /** Extra shapes extruded across the car: roof skin, spoiler and so on. */

@@ -87,7 +87,9 @@ export class Smoke {
         // A scalloped edge between light and shade, calm in the middle of the puff.
         float light = step(0.0, 0.18 - p.y * 0.85 - p.x * 0.45 + 0.13 * length(p) * sin(a * 5.0 + seed * 6.3));
         vec3 c = mix(shade, lit, light);
-        c = mix(c, vec3(1.0, 0.36, 0.26), vLook.z * 0.2);
+        c = mix(c, vec3(1.0, 0.36, 0.26), max(vLook.z, 0.0) * 0.2);
+        // Below zero is engine smoke, which is darker.
+        c = mix(c, vec3(0.085, 0.095, 0.15) + light * vec3(0.10, 0.11, 0.15), max(-vLook.z, 0.0));
         gl_FragColor = vec4(c, soft * min(fade * 1.6, 1.0) * vLook.w);
       }`,
       false,
@@ -138,7 +140,7 @@ export class Smoke {
   }
 }
 
-const SPARKS = 90;
+const SPARKS = 260;
 
 /** Short-lived sparks where the car meets the rail. */
 export class Sparks {
@@ -265,24 +267,38 @@ export function lightCone(length: number, near: number, far: number, color: numb
   );
 }
 
-const MARKS = 5200;
+interface MarkStyle {
+  count: number;
+  /** Half the width of the line, m. */
+  half: number;
+  colour: string;
+  /** Stands on its edge, for marks along a rail. */
+  upright?: boolean;
+}
 
-/** Dark rubber laid on the road, kept in a ring so old marks fade out of use. */
+export const RUBBER: MarkStyle = { count: 5200, half: 0.095, colour: '0.004, 0.005, 0.012' };
+export const SCRAPE: MarkStyle = { count: 900, half: 0.1, colour: '0.02, 0.022, 0.035', upright: true };
+
+/** Lines laid behind something that rubs, kept in a ring so old ones fade out of use. */
 export class SkidMarks {
-  private readonly position = new THREE.BufferAttribute(new Float32Array(MARKS * 12), 3);
-  private readonly alpha = new THREE.BufferAttribute(new Float32Array(MARKS * 4), 1);
+  private readonly position: THREE.BufferAttribute;
+  private readonly alpha: THREE.BufferAttribute;
+  private readonly style: MarkStyle;
   private next = 0;
   private readonly last: (THREE.Vector3 | null)[];
   private readonly edge: [THREE.Vector3, THREE.Vector3][];
   private readonly strength: number[];
 
-  constructor(scene: THREE.Scene, wheels: number) {
+  constructor(scene: THREE.Scene, wheels: number, style = RUBBER) {
+    this.style = style;
+    this.position = new THREE.BufferAttribute(new Float32Array(style.count * 12), 3);
+    this.alpha = new THREE.BufferAttribute(new Float32Array(style.count * 4), 1);
     this.last = Array(wheels).fill(null);
     this.edge = Array.from({ length: wheels }, () => [new THREE.Vector3(), new THREE.Vector3()]);
     this.strength = Array(wheels).fill(0);
     const g = new THREE.BufferGeometry();
     const index: number[] = [];
-    for (let i = 0; i < MARKS; i++) {
+    for (let i = 0; i < style.count; i++) {
       const a = i * 4;
       index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
@@ -301,7 +317,7 @@ export class SkidMarks {
         polygonOffsetFactor: -4,
         polygonOffsetUnits: -4,
         vertexShader: `attribute float alpha; varying float vA; void main() { vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `varying float vA; void main() { gl_FragColor = vec4(0.004, 0.005, 0.012, vA); }`,
+        fragmentShader: `varying float vA; void main() { gl_FragColor = vec4(${style.colour}, vA); }`,
       }),
     );
     m.frustumCulled = false;
@@ -332,15 +348,18 @@ export class SkidMarks {
       this.last[wheel] = null;
       return;
     }
-    const w = 0.095 / d;
-    const nl = new THREE.Vector3(p.x + dz * w, p.y, p.z - dx * w);
-    const nr = new THREE.Vector3(p.x - dz * w, p.y, p.z + dx * w);
+    const { half, upright, count } = this.style;
+    const ex = upright ? 0 : (dz * half) / d;
+    const ey = upright ? half : 0;
+    const ez = upright ? 0 : (-dx * half) / d;
+    const nl = new THREE.Vector3(p.x + ex, p.y + ey, p.z + ez);
+    const nr = new THREE.Vector3(p.x - ex, p.y - ey, p.z - ez);
     if (this.strength[wheel] === 0) {
-      l.set(last.x + dz * w, last.y, last.z - dx * w);
-      r.set(last.x - dz * w, last.y, last.z + dx * w);
+      l.set(last.x + ex, last.y + ey, last.z + ez);
+      r.set(last.x - ex, last.y - ey, last.z - ez);
     }
     const i = this.next * 4;
-    this.next = (this.next + 1) % MARKS;
+    this.next = (this.next + 1) % count;
     [l, r, nl, nr].forEach((v, k) => this.position.setXYZ(i + k, v.x, v.y, v.z));
     const was = this.strength[wheel];
     [was, was, strength, strength].forEach((v, k) => this.alpha.setX(i + k, v));

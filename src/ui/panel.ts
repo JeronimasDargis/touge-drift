@@ -4,7 +4,7 @@ import { TUNING_KEYS, TUNING_TABLE, defaultTuning, type Tuning, type TuningKey }
 
 const STORE = 'touge-drift.tuning';
 /** Groups about the game rather than the car, kept once for every car. */
-const SHARED = ['Contact', 'Rival', 'Police', 'Camera'];
+const SHARED = ['Contact', 'Damage', 'Rival', 'Police', 'Camera'];
 
 const shared = (k: TuningKey): boolean => SHARED.includes(TUNING_TABLE[k][4]);
 /** The first car keeps the original name, along with the shared values. */

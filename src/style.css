@@ -17,7 +17,7 @@ body { margin: 0; overflow: hidden; }
 #hud small { font-size: 12px; font-weight: 600; color: var(--blue); }
 #hud b { font-weight: 800; }
 .score, .run, .angle, .speed, .drift, .toast { position: absolute; text-shadow: 0 2px 0 rgba(8, 10, 24, 0.75); transition: opacity 0.2s; }
-.covered > :is(.heat, .glare, .score, .run, .angle, .speed, .drift, .toast) { opacity: 0; }
+.covered > :is(.state, .heat, .glare, .score, .run, .angle, .speed, .drift, .toast) { opacity: 0; }
 
 .score { left: 28px; top: 22px; display: grid; }
 .score b { font-size: 38px; line-height: 1; font-style: italic; }
@@ -74,7 +74,15 @@ body { margin: 0; overflow: hidden; }
 .gear b { font-size: 40px; line-height: 1; font-style: italic; color: var(--amber); }
 .revs { grid-column: 1 / -1; width: 240px; height: 10px; margin-top: 8px; }
 .revs i.red { background: var(--red); }
-.muted { position: absolute; left: 28px; bottom: 24px; font-size: 13px; color: var(--blue); }
+.state { position: absolute; left: 28px; bottom: 24px; display: flex; align-items: end; gap: 13px; text-shadow: 0 2px 0 rgba(8, 10, 24, 0.75); transition: opacity 0.2s; }
+.state svg { width: 46px; overflow: visible; }
+.state path { fill: rgb(84, 98, 148); stroke: var(--ink); stroke-width: 2; transition: fill 0.25s; }
+.state .cabin { fill: rgba(14, 17, 34, 0.72); }
+.state > div { display: grid; }
+.state b { font-size: 30px; line-height: 1; font-style: italic; }
+.state em { min-height: 17px; font-size: 13px; line-height: 17px; font-weight: 700; font-style: normal; color: var(--amber); }
+.state.bad b, .state.bad em { color: #ff8e78; }
+.muted { position: absolute; left: 28px; bottom: 132px; font-size: 13px; color: var(--blue); }
 
 .card { position: absolute; left: clamp(20px, 6vw, 90px); top: 50%; transform: translateY(-50%); width: min(460px, calc(100vw - 40px)); max-height: calc(100vh - 32px); overflow: auto; padding: 28px 30px 24px; background: rgba(14, 17, 34, 0.93); border-left: 7px solid var(--red); pointer-events: auto; }
 .card h1 { margin: 0 0 12px; font-size: 46px; line-height: 1; font-weight: 900; font-style: italic; }
@@ -125,6 +133,8 @@ body { margin: 0; overflow: hidden; }
   .drift span { font-size: 38px; }
   .revs { width: 150px; }
   .angle, .angle svg { width: 100px; }
+  .state svg { width: 32px; }
+  .state b { font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast, .drift { transition: none; }

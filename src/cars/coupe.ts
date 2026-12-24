@@ -50,6 +50,7 @@ export const COUPE: CarSpec = {
       [-1.66, BELT + 0.03],
     ],
     cabinWidth: [0.735, 0.585],
+    door: [-0.42, 0.6],
     windows: [
       [[0.56, BELT + 0.045], [0.12, ROOF - 0.065], [-0.36, ROOF - 0.065], [-0.36, BELT + 0.045]],
       [[-0.45, BELT + 0.045], [-0.45, ROOF - 0.065], [-0.75, ROOF - 0.07], [-1.13, BELT + 0.05]],

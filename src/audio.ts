@@ -13,6 +13,7 @@ export class Sound {
   private intake!: { filter: BiquadFilterNode; gain: GainNode };
   private hiss!: { filter: BiquadFilterNode; gain: GainNode };
   private wind!: { filter: BiquadFilterNode; gain: GainNode };
+  private scrape!: { filter: BiquadFilterNode; gain: GainNode };
   private squeal!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private siren!: { a: OscillatorNode; b: OscillatorNode; gain: GainNode };
   private other!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
@@ -66,6 +67,7 @@ export class Sound {
     this.intake = this.noiseVoice('bandpass', 900, 1.2);
     this.hiss = this.noiseVoice('bandpass', 1500, 1.1);
     this.wind = this.noiseVoice('lowpass', 500, 0.4);
+    this.scrape = this.noiseVoice('bandpass', 2600, 3.2);
 
     const a = ctx.createOscillator();
     const b = ctx.createOscillator();
@@ -134,11 +136,17 @@ export class Sound {
     const revs = state.rpm / run.car.tuning.redline;
     const limiter = revs > 0.985 && Math.sin(now * 150) > 0 ? 0.55 : 1;
     const fire = (state.rpm / 60) * 2;
+    // A badly hurt engine drops beats, and a dead one says nothing.
+    const { wear, faults } = run.damage;
+    const rough = faults.power <= 0 ? 0 : Math.random() < smoothstep(0.5, 1, wear) * 0.35 ? 0.25 : 1;
     for (const v of this.engine) to(v.osc.frequency, fire * v.ratio, 0.02);
     to(this.engineTone.frequency, 260 + revs * 1500 + load * revs * 2600);
-    to(this.engineGain.gain, (0.09 + revs * 0.1 + load * 0.13) * limiter, 0.02);
+    to(this.engineGain.gain, (0.09 + revs * 0.1 + load * 0.13) * limiter * rough, 0.02);
     to(this.intake.filter.frequency, 500 + revs * 1700);
-    to(this.intake.gain.gain, load * revs * 0.09);
+    to(this.intake.gain.gain, load * revs * 0.09 * rough);
+    const rubbing = run.sinceRail < 0.07 ? clamp(out.speed / 16, 0, 1) : 0;
+    to(this.scrape.filter.frequency, 1700 + out.speed * 70 + Math.sin(now * 37) * 260);
+    to(this.scrape.gain.gain, rubbing * 0.3, 0.03);
 
     const pace = clamp(out.speed / 14, 0, 1);
     const slide = smoothstep(1.1, 4.5, Math.max(out.slideRear, out.slideFront * 0.75)) * Math.max(pace, out.wheelSpin > 4 ? 0.5 : 0);
@@ -206,6 +214,27 @@ export class Sound {
     thump.connect(tg).connect(this.master);
     thump.start(now);
     thump.stop(now + 0.32);
+  }
+
+  /** Metal giving way, 0 to 1: a panel tearing off, or the engine. */
+  crunch(amount: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    [310, 720, 1430].forEach((hz, i) => {
+      const at = ctx.currentTime + i * 0.045;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 7;
+      f.frequency.setValueAtTime(hz * 1.4, at);
+      f.frequency.exponentialRampToValueAtTime(hz * 0.6, at + 0.3);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.9 * amount, at);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
+      src.connect(f).connect(g).connect(this.master);
+      src.start(at, Math.random(), 0.45);
+    });
   }
 
   /** Short rising notes: one step higher for each linked drift. */

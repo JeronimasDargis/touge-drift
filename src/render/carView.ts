@@ -3,7 +3,9 @@ import type { CarSpec } from '../cars/spec';
 import type { Vehicle } from '../sim/vehicle';
 import type { Pose } from '../sim/vehicle';
 import { BEACONS, CarModel } from './carModel';
-import { lightCone, type Halos, type SkidMarks, type Smoke } from './effects';
+import type { PanelName } from './bodywork';
+import type { Debris } from './debris';
+import { lightCone, type Halos, type SkidMarks, type Smoke, type Sparks } from './effects';
 import type { SceneDepth } from './post';
 import { clamp, smoothstep } from './toon';
 
@@ -19,6 +21,10 @@ export interface SharedEffects {
   halos: Halos;
   skids: SkidMarks;
   smoke: Smoke;
+  sparks: Sparks;
+  /** Scrapes left on the rails. */
+  scrapes: SkidMarks;
+  debris: Debris;
 }
 
 /** Everything drawn for one car: model, lamps, beams, smoke and rubber. */
@@ -36,6 +42,12 @@ export class CarView {
   private readonly slot: number;
   private readonly fx: SharedEffects;
   private smokeDebt = 0;
+  private steamDebt = 0;
+  private sparkDebt = 0;
+  private worn = 0;
+  /** The panel lost this frame, if any. */
+  shed: PanelName | null = null;
+  private readonly chips: THREE.Color[];
   private readonly tmp = new THREE.Vector3();
 
   constructor(spec: CarSpec, slot: number, fx: SharedEffects, depth: SceneDepth) {
@@ -43,6 +55,7 @@ export class CarView {
     this.slot = slot;
     this.fx = fx;
     this.model = new CarModel(spec);
+    this.chips = [spec.body.colours.paint, spec.body.colours.paint, 0x23252f, 0xa9c4dc].map((c) => new THREE.Color(c));
     const { lamps } = this.spec.body;
     for (const side of [1, -1]) {
       const beam = lightCone(9, 0.09, 1.7, 0xffeec4, 0.11, depth);
@@ -87,11 +100,28 @@ export class CarView {
     this.beams.position.copy(root.position);
     this.beams.quaternion.copy(root.quaternion);
     this.beams.visible = this.visible && this.lit;
+    this.beams.children.forEach((beam, i) => (beam.visible = !this.model.dark[i]));
+    this.break(v);
     this.flashTime += dt * FLASH_RATE;
     const left = this.flashTime % 1 < 0.5;
     this.beacon[0] = this.alarm && left ? 1 : 0;
     this.beacon[1] = this.alarm && !left ? 1 : 0;
     this.model.setBeacons(this.beacon[0], this.beacon[1]);
+  }
+
+  /** Shows new damage, and throws clear whatever came off. */
+  private break(v: Vehicle): void {
+    const { damage, car } = v;
+    const { vx, vz } = car.state;
+    const lost = this.model.wear(damage);
+    const jump = damage.wear - this.worn;
+    this.worn = damage.wear;
+    this.shed = lost.at(-1)?.name ?? null;
+    for (const p of lost) this.fx.debris.drop(p, vx, vz, v.s);
+    if (jump < 0.03) return;
+    const d = damage.dents.at(-1)!;
+    const at = this.at(d.x, 0.5, d.z);
+    this.fx.debris.burst(at.x, at.y, at.z, vx, vz, Math.min(22, Math.round(3 + jump * 60)), this.chips);
   }
 
   /** Lamps only glare at a camera they point towards. */
@@ -102,13 +132,12 @@ export class CarView {
     const front = smoothstep(0.25, 0.8, view) * on;
     const back = smoothstep(0.25, 0.8, -view) * on;
     const braking = v.car.out.braking;
-    const { lamps, lightbar } = this.spec.body;
+    const { lightbar } = this.spec.body;
+    const { lamps, dark } = this.model;
     [1, -1].forEach((side, i) => {
       const slot = this.slot * HALOS_PER_CAR + i;
-      const [fx, fy, fz] = lamps.front;
-      const [rx, ry, rz] = lamps.rear;
-      this.fx.halos.set(slot, this.at(side * fx, fy, fz), 1.15, HEAD_COLOUR, 0.5 * front);
-      this.fx.halos.set(slot + 2, this.at(side * rx, ry, rz), braking ? 1.6 : 0.8, TAIL_COLOUR, (braking ? 0.7 : 0.25) * back);
+      this.fx.halos.set(slot, this.at(...lamps[i].at), 1.15, HEAD_COLOUR, dark[i] ? 0 : 0.5 * front);
+      this.fx.halos.set(slot + 2, this.at(...lamps[i + 2].at), braking ? 1.6 : 0.8, TAIL_COLOUR, dark[i + 2] ? 0 : (braking ? 0.7 : 0.25) * back);
       if (lightbar) {
         const [bx, by, bz] = lightbar.at;
         const glow = this.visible ? this.beacon[i] * 0.85 : 0;
@@ -117,9 +146,11 @@ export class CarView {
     });
   }
 
-  /** Smoke and rubber from whichever tyres are sliding. */
+  /** Smoke and rubber from whichever tyres are sliding, and what the damage gives off. */
   leaveMarks(dt: number, v: Vehicle): void {
     const { out, state } = v.car;
+    this.rub(dt, v);
+    this.steam(dt, v);
     const travel = clamp(out.speed / 9, 0, 1);
     const rear = smoothstep(1.6, 6, out.slideRear) * Math.max(travel, clamp(out.wheelSpin / 12, 0, 1));
     const front = smoothstep(2.6, 7, out.slideFront) * travel * 0.6;
@@ -149,6 +180,36 @@ export class CarView {
         rear,
         out.braking ? 1 : 0.25,
       );
+    }
+  }
+
+  /** Sparks and a dark line wherever the car is dragged along the rail. */
+  private rub(dt: number, v: Vehicle): void {
+    const { state, out } = v.car;
+    const y = this.model.root.position.y + 0.64;
+    const on = v.sinceRail < 0.07 && out.speed > 2;
+    // Just proud of the beam, on the side the car is.
+    const p = this.tmp.set(v.contactX + v.contactNX * 0.085, y, v.contactZ + v.contactNZ * 0.085);
+    this.fx.scrapes.lay(this.slot, p, on ? 0.5 + clamp(out.speed / 40, 0, 0.35) : 0);
+    this.sparkDebt = on ? this.sparkDebt + dt * Math.min(90, 14 + out.speed * 3.4) : 0;
+    const n = Math.floor(this.sparkDebt);
+    this.sparkDebt -= n;
+    if (n) this.fx.sparks.burst(v.contactX, y - 0.15, v.contactZ, state.vx, state.vz, n);
+  }
+
+  /** A hurt engine smokes, thinly at first and black by the end. */
+  private steam(dt: number, v: Vehicle): void {
+    const { wear } = v.damage;
+    if (wear < 0.5) return;
+    const bad = smoothstep(0.5, 1, wear);
+    this.steamDebt = Math.min(this.steamDebt + dt * (4 + bad * 12), 3);
+    const { state } = v.car;
+    const front = this.spec.body.frontAxle;
+    while (this.steamDebt > 1) {
+      this.steamDebt--;
+      const p = this.at((Math.random() - 0.5) * 0.9, 0.86, front - 0.25 + Math.random() * 0.5);
+      const wander = (): number => (Math.random() - 0.5) * 0.7;
+      this.fx.smoke.emit(p.x, p.y, p.z, state.vx * 0.55 + wander(), 2 + Math.random(), state.vz * 0.55 + wander(), 0.25 + bad * 0.25, -smoothstep(0.6, 0.95, wear));
     }
   }
 }
