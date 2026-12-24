@@ -68,6 +68,8 @@ export interface CarBody {
 export interface CarSpec {
   id: string;
   name: string;
+  /** One line for the car choice. */
+  blurb?: string;
   chassis: Chassis;
   tuning: Partial<Tuning>;
   /** Changes to the scripted driver's habits, for when it drives this car. */

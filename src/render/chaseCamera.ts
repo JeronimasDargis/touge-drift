@@ -32,6 +32,27 @@ export class ChaseCamera {
     this.shake = Math.min(1, this.shake + amount);
   }
 
+  /** Looks back at the parked car from the front corner, beside the title card. */
+  showcase(time: number, run: Run, pose: Pose): void {
+    const { camera } = this;
+    const turn = pose.yaw + Math.PI - 0.62 + Math.sin(time * 0.35) * 0.16;
+    const wide = clamp(camera.aspect - 0.9, 0, 1);
+    const distance = 6;
+    // Facing direction is (sin, cos), so its right is (-cos, sin).
+    const fx = Math.sin(turn);
+    const fz = Math.cos(turn);
+    const x = pose.x - fx * distance;
+    const z = pose.z - fz * distance;
+    const ground = run.track.at(run.track.locate(x, z, run.s).s).y;
+    camera.position.set(x, ground + 1.35, z);
+    this.look.set(pose.x + fz * 1.6 * wide, pose.y + 0.62, pose.z - fx * 1.6 * wide);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(this.look);
+    camera.fov = 46;
+    camera.updateProjectionMatrix();
+    this.fresh = true;
+  }
+
   update(dt: number, run: Run, pose: Pose): void {
     const t = run.car.tuning;
     const o = run.car.out;

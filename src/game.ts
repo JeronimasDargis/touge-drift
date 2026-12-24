@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
+import { CARS } from './cars';
 import { COUPE } from './cars/coupe';
 import { PATROL } from './cars/patrol';
 import type { CarSpec } from './cars/spec';
@@ -24,19 +25,16 @@ import { Hud } from './ui/hud';
 import { TuningPanel, loadTuning } from './ui/panel';
 
 const BEST = 'touge-drift.best';
+const CHOICE = 'touge-drift.car';
 const LAMP_LIGHTS = 3;
 const PATROLS = 3;
 const LAMP_COLOUR = new THREE.Color(0xffc27a);
 const TAIL_COLOUR = new THREE.Color(0xff3524);
 
-/** The other driver's car, in its own colours. */
-const RIVAL: CarSpec = {
-  ...COUPE,
-  body: { ...COUPE.body, colours: { ...COUPE.body.colours, paint: 0x3f7fd0 }, plate: { ...COUPE.body.plate, number: '31-07' } },
-};
-
 export class Game {
-  readonly run: Run;
+  run!: Run;
+  /** Which of CARS the player drives. The rival takes the other. */
+  picked = 0;
   readonly renderer: THREE.WebGLRenderer;
   readonly chase = new ChaseCamera();
   paused = false;
@@ -47,9 +45,13 @@ export class Game {
   private readonly scene = new THREE.Scene();
   private readonly overlay = new THREE.Scene();
   private readonly ink = new InkPass();
-  private readonly spec = COUPE;
-  private readonly me: CarView;
-  private readonly them: CarView[] = [];
+  private readonly track = new Track();
+  /** One view per car to choose from, and one per patrol car. */
+  private readonly views: CarView[];
+  private readonly patrolViews: CarView[];
+  private me!: CarView;
+  /** Matches run.others. */
+  private them: CarView[] = [];
   private readonly smoke: Smoke;
   private readonly sparks: Sparks;
   private readonly skids: SkidMarks;
@@ -66,7 +68,8 @@ export class Game {
   private readonly input: Input;
   private readonly hud: Hud;
   private readonly panel: TuningPanel;
-  private readonly pilot: Autopilot | null;
+  private readonly demo: boolean;
+  private pilot: Autopilot | null = null;
   private last = 0;
   private clock = 0;
   private flash = 0;
@@ -82,10 +85,8 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const tuning = loadTuning(defaultTuning(this.spec.tuning));
-    const track = new Track();
-    this.run = new Run(track, tuning, this.spec, { rival: RIVAL, police: { spec: PATROL, count: PATROLS } });
-    this.pilot = query.has('demo') ? new Autopilot() : null;
+    const { track } = this;
+    this.demo = query.has('demo');
 
     const ground = new Ground(track);
     const { group: lampPosts, lamps } = buildLamps(track);
@@ -103,7 +104,7 @@ export class Game {
     this.setUpLights();
 
     const depth = this.ink.depth;
-    const cars = 1 + this.run.others.length;
+    const cars = CARS.length + PATROLS;
     this.skids = new SkidMarks(this.scene, cars * 4);
     const lampHalos = new Halos(this.overlay, depth, lamps.length);
     lamps.forEach((l, i) => {
@@ -123,16 +124,16 @@ export class Game {
       this.overlay.add(v.beams);
       return v;
     };
-    this.me = view(this.spec, 0);
-    if (this.run.rival) this.them.push(view(this.run.rival.spec, 1));
-    for (const _ of this.run.police?.patrols ?? []) this.them.push(view(PATROL, 1 + this.them.length));
+    this.views = CARS.map((spec, i) => view(spec, i));
+    this.patrolViews = Array.from({ length: PATROLS }, (_, i) => view(PATROL, CARS.length + i));
 
-    this.hud = new Hud(hudRoot);
-    this.panel = new TuningPanel(document.body, tuning, defaultTuning(this.spec.tuning));
+    this.hud = new Hud(hudRoot, (c) => (typeof c === 'number' ? this.choose(c) : this.command(c)));
+    this.panel = new TuningPanel(document.body);
+    this.pick(this.lastChoice(query.get('car')));
     if (query.has('tuning')) this.panel.toggle();
     this.input = new Input((c) => this.command(c));
-    this.hud.show('title', this.run);
-    if (this.pilot) this.begin();
+    this.hud.show('title', this.run, 0, this.picked);
+    if (this.demo) this.begin();
 
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
@@ -163,8 +164,49 @@ export class Game {
     }
   }
 
+  /** The car named in the address, or the one driven last time. */
+  private lastChoice(named: string | null): number {
+    let id = named;
+    try {
+      id ??= localStorage.getItem(CHOICE);
+    } catch {
+      // Without storage the first car is offered.
+    }
+    return Math.max(0, CARS.findIndex((c) => c.id === id));
+  }
+
+  /** Sets up a run with one car for the player and the next for the rival. */
+  private pick(index: number): void {
+    this.picked = index;
+    const other = (index + 1) % CARS.length;
+    const spec = CARS[index];
+    const tuning = loadTuning(defaultTuning(spec.tuning), spec.id);
+    this.run = new Run(this.track, tuning, spec, { rival: CARS[other], police: { spec: PATROL, count: PATROLS } });
+    this.me = this.views[index];
+    this.them = [this.views[other], ...this.patrolViews];
+    // The demo driver's standard habits were found in the Coupe.
+    this.pilot = this.demo ? new Autopilot(spec === COUPE ? {} : spec.pilot) : null;
+    this.panel.bind(spec, tuning);
+    this.skids.clear();
+    this.smoke.clear();
+    this.chase.snap();
+  }
+
+  /** Changes car on the title card. */
+  private choose(index: number): void {
+    if (!this.waiting) return;
+    this.pick((index + CARS.length) % CARS.length);
+    this.hud.show('title', this.run, 0, this.picked);
+    try {
+      localStorage.setItem(CHOICE, CARS[this.picked].id);
+    } catch {
+      // The choice simply lasts until the page is closed.
+    }
+  }
+
   private begin(): void {
     this.waiting = false;
+    this.chase.snap();
     this.hud.show(null, this.run);
   }
 
@@ -181,6 +223,14 @@ export class Game {
       this.hud.mute(this.sound.muted);
     } else if (this.waiting) {
       if (c === 'any') this.begin();
+      else if (c === 'left') this.choose(this.picked - 1);
+      else if (c === 'right') this.choose(this.picked + 1);
+    } else if (c === 'garage') {
+      if (!this.paused && !this.run.over) return;
+      this.paused = false;
+      this.waiting = true;
+      this.pick(this.picked);
+      this.hud.show('title', this.run, 0, this.picked);
     } else if (c === 'pause') {
       if (!this.run.over) this.setPaused(!this.paused);
     } else if (this.paused) {
@@ -305,7 +355,8 @@ export class Game {
     const road = run.track.at(run.s);
     this.me.place(dt, run, pose);
     const { root } = this.me.model;
-    this.chase.update(dt, run, pose);
+    if (this.waiting) this.chase.showcase(this.clock, run, pose);
+    else this.chase.update(dt, run, pose);
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
     this.sky.position.copy(camera.position);

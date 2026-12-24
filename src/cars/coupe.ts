@@ -7,6 +7,7 @@ const ROOF = 1.27;
 export const COUPE: CarSpec = {
   id: 'coupe',
   name: 'Coupe',
+  blurb: 'Steady and strong. Slides when told to and holds the angle on power.',
   chassis: {
     gears: [3.5, 2.05, 1.42, 1.05, 0.84],
     wheelRadius: 0.3,

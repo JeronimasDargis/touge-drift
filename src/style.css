@@ -88,6 +88,21 @@ body { margin: 0; overflow: hidden; }
 .card .pad { font-size: 13px; color: var(--blue); }
 .card .go { margin: 4px 0 0; font-size: 19px; font-weight: 800; color: var(--amber); }
 .card h2.bust { font-size: 54px; color: #ff6b8a; }
+.card.title { width: min(540px, calc(100vw - 40px)); padding: 22px 28px 18px; }
+.card.title p { margin-bottom: 12px; }
+.card.title dl { grid-template-columns: 1fr 1fr; gap: 5px 14px; font-size: 13px; padding-top: 12px; border-top: 1px solid #2f3657; }
+.card.title dl div { grid-template-columns: 76px 1fr; }
+.card.title .pad { margin: 0; }
+.cars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.cars button { font: inherit; color: inherit; text-align: left; display: grid; gap: 2px; align-content: start; padding: 11px 13px 12px; background: #1b2140; border: 2px solid transparent; cursor: pointer; }
+.cars button:hover { background: #232a4f; }
+.cars button[aria-pressed='true'] { border-color: var(--amber); background: #262d55; }
+.cars b { font-size: 23px; font-style: italic; }
+.cars span { font-size: 13px; font-weight: 600; color: var(--blue); }
+.cars em { font-style: normal; font-size: 13px; line-height: 1.4; }
+.card .hint { font-size: 13px; color: var(--blue); }
+.card button.go { font: inherit; font-size: 19px; font-weight: 800; margin: 0 0 14px; padding: 0; background: none; border: 0; cursor: pointer; }
+.card button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
 .result { display: flex; gap: 28px; margin-bottom: 14px; }
 .result div { display: grid; }
 .result b { font-size: 27px; }

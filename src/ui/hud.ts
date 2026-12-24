@@ -1,4 +1,6 @@
+import { CARS } from '../cars';
 import type { Run } from '../sim/run';
+import { defaultTuning } from '../sim/tuning';
 
 const DEG = 180 / Math.PI;
 
@@ -16,6 +18,7 @@ const KEYS: [string, string][] = [
   ['Space', 'Handbrake'],
   ['R', 'Back on the road (hold to restart)'],
   ['P', 'Pause'],
+  ['C', 'Change car, when paused or finished'],
   ['T', 'Tuning panel'],
   ['M', 'Sound on or off'],
 ];
@@ -30,7 +33,8 @@ export class Hud {
   private card: Card = null;
   private shown: Record<string, string> = {};
 
-  constructor(root: HTMLElement) {
+  /** `act` gets a car's number when one is clicked, or a command. */
+  constructor(root: HTMLElement, act: (what: number | 'any') => void) {
     this.root = root;
     root.innerHTML = `
       <div class="score"><small>Score</small><b data-id="total">0</b></div>
@@ -66,6 +70,12 @@ export class Hud {
       <div class="muted" data-id="muted" hidden>Sound off</div>
       <div class="card" data-id="card" hidden></div>`;
     root.querySelectorAll<HTMLElement>('[data-id]').forEach((e) => (this.el[e.dataset.id!] = e));
+    this.el.card.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b) return;
+      b.blur();
+      act(b.dataset.car === undefined ? 'any' : Number(b.dataset.car));
+    });
   }
 
   private text(id: string, value: string): void {
@@ -87,28 +97,36 @@ export class Hud {
     this.el.muted.hidden = !off;
   }
 
-  show(card: Card, run: Run, bestRun = 0): void {
-    if (card === this.card) return;
+  show(card: Card, run: Run, bestRun = 0, picked = 0): void {
+    if (card === this.card && card !== 'title') return;
     this.card = card;
     const e = this.el.card;
     e.hidden = card === null;
+    e.classList.toggle('title', card === 'title');
     this.root.classList.toggle('covered', card !== null);
     if (card === null) return;
     const keys = `<dl>${KEYS.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road.</p>`;
     if (card === 'title') {
       e.innerHTML = `<h1><span>峠</span>Touge Drift</h1>
-        <p class="lead">One coupe, one mountain pass, all downhill. Turn in, tug the handbrake, then hold the slide with the throttle and a little opposite lock.</p>
-        ${keys}<p class="go">Press W or ↑ to set off</p>`;
+        <p class="lead">Race a rival down the pass and link the drifts. Slide past a patrol car and it comes after you.</p>
+        <div class="cars" role="group" aria-label="Choose your car">${CARS.map((c, i) => {
+          const t = defaultTuning(c.tuning);
+          return `<button type="button" data-car="${i}" aria-pressed="${i === picked}"><b>${c.name}</b>
+            <span>${number.format(t.mass)} kg, ${t.engineTorque} Nm</span><em>${c.blurb ?? ''}</em></button>`;
+        }).join('')}</div>
+        <p class="hint">A and D or ← and → to choose. The rival takes the other one.</p>
+        <button type="button" class="go">Press W or ↑ to set off</button>
+        ${keys}`;
     } else if (card === 'paused') {
-      e.innerHTML = `<h2>Paused</h2>${keys}<p class="go">Press P to carry on</p>`;
+      e.innerHTML = `<h2>Paused</h2>${keys}<p class="go">Press P to carry on, C to change car</p>`;
     } else if (card === 'busted') {
       e.innerHTML = `<h2 class="bust">Busted</h2>
         <p class="lead">The patrol stayed on your bumper too long. A busted run does not count towards your best score.</p>
         <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
         <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
         <div><small>Time</small><b>${time(run.time)}</b></div></div>
-        <p class="go">Press R to go again</p>`;
+        <p class="go">Press R to go again, C to change car</p>`;
     } else {
       const best = run.score.total >= bestRun && run.score.total > 0;
       e.innerHTML = `<h2>Bottom of the pass</h2>
@@ -116,7 +134,7 @@ export class Hud {
         <div><small>Best drift</small><b>${number.format(run.score.best)}</b></div>
         <div><small>Time</small><b>${time(run.time)}</b></div></div>
         <p class="lead">${best ? 'Your best score so far.' : `Your best score is ${number.format(bestRun)}.`}</p>
-        <p class="go">Press R to go again</p>`;
+        <p class="go">Press R to go again, C to change car</p>`;
     }
   }
 

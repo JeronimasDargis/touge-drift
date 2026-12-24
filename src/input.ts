@@ -1,6 +1,6 @@
 import type { CarInput } from './sim/car';
 
-export type Command = 'reset' | 'restart' | 'pause' | 'tuning' | 'mute' | 'any';
+export type Command = 'reset' | 'restart' | 'pause' | 'tuning' | 'mute' | 'garage' | 'left' | 'right' | 'any';
 
 const DRIVE_KEYS: Record<string, 'left' | 'right' | 'up' | 'down' | 'handbrake'> = {
   KeyA: 'left',
@@ -45,13 +45,16 @@ export class Input {
     if (e.code in DRIVE_KEYS) {
       e.preventDefault();
       this.down.add(e.code);
-      if (!e.repeat) this.onCommand('any');
+      if (e.repeat) return;
+      const side = DRIVE_KEYS[e.code];
+      this.onCommand(side === 'left' || side === 'right' ? side : 'any');
       return;
     }
     if (e.repeat) return;
     if (e.code === 'KeyR') this.resetHeld = 0;
     else if (e.code === 'KeyP' || e.code === 'Escape') this.onCommand('pause');
     else if (e.code === 'KeyT') this.onCommand('tuning');
+    else if (e.code === 'KeyC') this.onCommand('garage');
     else if (e.code === 'KeyM') this.onCommand('mute');
     else if (e.code === 'Enter') this.onCommand('any');
   }
@@ -98,7 +101,11 @@ export class Input {
 
     const was = this.padButtons;
     const now = pad.buttons.map((b) => b.pressed);
-    if (now.some((b, i) => b && !was[i])) this.onCommand('any');
+    const pressedNow = (i: number): boolean => now[i] && !was[i];
+    if (pressedNow(14)) this.onCommand('left');
+    else if (pressedNow(15)) this.onCommand('right');
+    else if (pressedNow(8)) this.onCommand('garage');
+    else if (now.some((b, i) => b && !was[i])) this.onCommand('any');
     if (now[3] && !was[3]) this.resetHeld = 0;
     if (!now[3] && was[3]) this.releaseReset();
     if (now[9] && !was[9]) this.onCommand('pause');
