@@ -51,8 +51,8 @@ export class Ground {
     this.upZ = gz / size;
   }
 
-  /** Height and distance to the road. `bare` ignores the levelled strip. */
-  sample(x: number, z: number, bare = false): { y: number; road: number } {
+  /** Height, distance to the road, and how far a lay-by there pushes out. `bare` ignores the levelled strip. */
+  sample(x: number, z: number, bare = false): { y: number; road: number; bay: number } {
     const t = this.track;
     let sum = 0;
     let sumY = 0;
@@ -82,11 +82,12 @@ export class Ground {
       (noise(x * 0.018, z * 0.018) - 0.5) * 26 * smoothstep(14, 90, road) +
       (noise(x * 0.07 + 40, z * 0.07) - 0.5) * 5 * smoothstep(9, 24, road);
     const y = sumY / sum + rise * 0.62 * away + bumps;
-    if (bare) return { y, road };
+    const bay = Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - RAIL_OFFSET;
+    if (bare) return { y, road, bay };
     // Levelled further out beside a lay-by.
-    const bench = BENCH + Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - RAIL_OFFSET;
+    const bench = BENCH + bay;
     const level = 1 - smoothstep(bench, bench + 8, road);
-    return { y: y + (nearY - 0.75 - y) * level, road };
+    return { y: y + (nearY - 0.75 - y) * level, road, bay };
   }
 
   build(): THREE.Mesh {

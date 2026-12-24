@@ -111,10 +111,14 @@ function plate(region: string, number: string): THREE.MeshBasicMaterial {
   return m;
 }
 
+/** Roof light colours, left and right. */
+export const BEACONS = [new THREE.Color(0xff2f62), new THREE.Color(0x4fb4ff)];
+
 /** Builds and moves a car from its spec. Holds no driving state of its own. */
 export class CarModel {
   readonly root = new THREE.Group();
   readonly brakeMaterial = glow(0xff2a1c, 0.55);
+  private readonly beacons = BEACONS.map((c) => glow(c, 0.12));
   private readonly body = new THREE.Group();
   private readonly wheels: { hub: THREE.Group; spin: THREE.Group; front: boolean }[] = [];
   private roll = 0;
@@ -147,6 +151,7 @@ export class CarModel {
     const parts: Record<Finish, THREE.BufferGeometry[]> = {
       paint: [],
       trim: [],
+      accent: [],
       black: [],
       steel: [],
       headlight: [],
@@ -209,11 +214,17 @@ export class CarModel {
       if (p.mirror) parts[p.finish].push(box(w, h, d, -x, y, z));
     }
 
+    for (const d of b.decals ?? []) parts[d.finish].push(...onSides(d.points, () => b.halfWidth + 0.01));
+    if (b.lightbar) this.buildLightbar(b.lightbar);
+    if (b.lettering) this.buildLettering(b.lettering, b.halfWidth + 0.016);
+
     const { colours } = b;
     // A little of the paint's own colour keeps the car readable in the dark.
     const own = (color: number, amount: number): THREE.Color => new THREE.Color(color).multiplyScalar(amount);
     this.add(paint, toon({ color: colours.paint, emissive: own(colours.paint, 0.032) }));
     this.add(trim, toon({ color: colours.trim, emissive: own(colours.trim, 0.012), side: THREE.DoubleSide }), false);
+    const accent = colours.accent ?? colours.trim;
+    this.add(parts.accent, toon({ color: accent, emissive: own(accent, 0.05), side: THREE.DoubleSide }), false);
     this.add(parts.black, toon({ color: 0x23252f }), false);
     this.add([faceted(core)], toon({ color: colours.glass, emissive: 0x0a1222 }));
     this.add(parts.steel, toon({ color: 0x6c7280 }), false);
@@ -225,6 +236,44 @@ export class CarModel {
     tag.position.set(...b.plate.at);
     tag.rotation.y = Math.PI;
     this.body.add(tag);
+  }
+
+  private buildLightbar(bar: NonNullable<CarBody['lightbar']>): void {
+    const [x, y, z] = bar.at;
+    this.add([box(bar.half * 2 + 0.06, 0.05, 0.3, x, y, z), box(0.22, 0.12, 0.26, x, y + 0.07, z)], toon({ color: 0x23252f }));
+    this.beacons.forEach((m, i) => {
+      const side = i ? -1 : 1;
+      const width = bar.half - 0.12;
+      this.add([box(width, 0.13, 0.24, x + side * (0.11 + width / 2), y + 0.085, z)], m, false);
+    });
+  }
+
+  private buildLettering(l: NonNullable<CarBody['lettering']>, out: number): void {
+    const el = document.createElement('canvas');
+    el.width = 512;
+    el.height = 96;
+    const c = el.getContext('2d')!;
+    c.fillStyle = l.colour;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'italic 900 78px "Avenir Next", "Hiragino Sans", "Segoe UI", sans-serif';
+    c.fillText(l.text, 256, 50, 500);
+    const map = new THREE.CanvasTexture(el);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.4 });
+    m.color.setScalar(0.7);
+    for (const side of [1, -1]) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry((l.size * 512) / 96, l.size), m);
+      sign.position.set(side * out, l.at[1], l.at[0]);
+      sign.rotation.y = (side * Math.PI) / 2;
+      this.body.add(sign);
+    }
+  }
+
+  /** Roof lights: 0 is off, 1 is lit, for the left and right halves. */
+  setBeacons(left: number, right: number): void {
+    this.beacons[0].color.copy(BEACONS[0]).multiplyScalar(0.12 + left * 2.4);
+    this.beacons[1].color.copy(BEACONS[1]).multiplyScalar(0.12 + right * 2.4);
   }
 
   private buildWheel(front: boolean, side: number): void {

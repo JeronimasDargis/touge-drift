@@ -1,0 +1,226 @@
+import type { CarSpec } from '../cars/spec';
+import { Autopilot } from './autopilot';
+import { NO_INPUT, type CarInput } from './car';
+import type { Run } from './run';
+import type { LayBy, Track } from './track';
+import { LAY_BY_DEPTH, RAIL_OFFSET } from './track';
+import { giveWay } from './traffic';
+import { defaultTuning, type Tuning } from './tuning';
+import { Vehicle } from './vehicle';
+
+/** Where a parked patrol car sits, from the centre line. Fully off the road. */
+const BAY = RAIL_OFFSET + LAY_BY_DEPTH - 1.25;
+/** How long a slide must last to be noticed, s. A twitch is not a drift. */
+const NOTICE = 0.25;
+/** A patrol car caught behind other traffic still sets off after this, s. */
+const PATIENCE = 4;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Shortest chase, before being far ahead starts to count, s. */
+const PURSUIT = 7;
+
+export type PatrolState = 'parked' | 'chasing' | 'stood down';
+
+/** One patrol car, on the same physics and controls as everybody else. */
+export class Patrol extends Vehicle {
+  state: PatrolState = 'parked';
+  /** Distance to the player, m. */
+  distance = Infinity;
+  bay: LayBy;
+  private readonly pilot: Autopilot;
+  private readonly torque: number;
+  private out = false;
+  private waited = 0;
+  private stuck = 0;
+
+  constructor(track: Track, spec: CarSpec, bay: LayBy) {
+    super(track, defaultTuning(spec.tuning), spec);
+    this.pilot = new Autopilot(spec.pilot);
+    this.torque = this.car.tuning.engineTorque;
+    this.bay = bay;
+  }
+
+  park(bay: LayBy): void {
+    this.bay = bay;
+    this.state = 'parked';
+    this.out = false;
+    this.waited = 0;
+    this.stuck = 0;
+    this.pilot.reset();
+    this.pilot.line = 0;
+    this.placeAt(bay.s, bay.side * BAY);
+  }
+
+  think(dt: number, player: Vehicle, others: readonly Vehicle[], tuning: Tuning): CarInput {
+    const { car, pilot } = this;
+    this.distance = Math.hypot(player.s - this.s, player.offset - this.offset);
+    const hold: CarInput = { ...NO_INPUT, brake: car.out.forward > 0.6 ? 0.8 : 0, handbrake: car.out.forward <= 0.6 };
+    if (this.state === 'parked') return hold;
+    const ahead = player.s - this.s;
+
+    if (!this.out) {
+      // Pull out behind the player, never into somebody.
+      this.waited += dt;
+      const clear = [player, ...others].every((o) => o === this || o.s - this.s > 4 || o.s - this.s < -22);
+      this.out = this.waited > 0.4 && ((ahead > 4 && clear) || this.waited > PATIENCE);
+      if (!this.out) return hold;
+    }
+
+    const theirs = player.car.out.speed;
+    pilot.pace = tuning.policePace + clamp((ahead - 20) / 60, 0, 1) * tuning.policePush;
+    car.tuning.engineTorque = this.torque * tuning.policePower;
+    if (this.state === 'stood down') {
+      pilot.cap = 7;
+      pilot.line = this.bay.side * 2.8;
+      this.waited += dt;
+      return this.waited > 6 ? hold : pilot.read(this, dt);
+    }
+    // Sit on the player's bumper instead of going through it.
+    let cap = Infinity;
+    let line = 0;
+    if (ahead > 0) {
+      const room = Math.max(0, ahead - 5.5);
+      cap = Math.sqrt(theirs * theirs + 9 * room) + 0.4;
+      if (ahead < 16) line = clamp(player.offset, -1.5, 1.5);
+    } else if (ahead < -3) {
+      cap = Math.max(0, theirs - 2 + ahead * 0.3);
+      line = player.offset > 0 ? -2 : 2;
+    }
+    const road = giveWay(this, others);
+    if (road.cap < cap) line = road.line;
+    pilot.cap = Math.min(cap, road.cap);
+    pilot.line += (line - pilot.line) * (1 - Math.exp(-dt * 2));
+    if (pilot.cap < 1.5) return hold;
+
+    // Wedged somewhere out of sight: back onto the road where it stands.
+    this.stuck = car.out.speed < 1.5 && theirs > 3 ? this.stuck + dt : 0;
+    if (this.stuck > 6 && ahead > 60) {
+      this.placeAt(this.s);
+      this.stuck = 0;
+    }
+    return pilot.read(this, dt);
+  }
+
+  chase(): void {
+    this.state = 'chasing';
+    this.waited = 0;
+  }
+
+  standDown(): void {
+    this.state = 'stood down';
+    this.waited = 0;
+  }
+}
+
+export type PoliceEvent = { kind: 'chase' } | { kind: 'escaped' } | { kind: 'busted' };
+
+/**
+ * Patrol cars in the lay-bys. A drift past one starts a chase. The bust meter
+ * fills while a chasing car is close and drains when none is; staying well
+ * clear for long enough ends the chase.
+ */
+export class Police {
+  readonly patrols: Patrol[];
+  state: 'quiet' | 'chase' | 'busted' = 'quiet';
+  /** 0 to 1. Full means busted. */
+  bust = 0;
+  /** 0 to 1. Full means they have lost you. */
+  away = 0;
+  /** Nearest chasing car, m. */
+  distance = Infinity;
+  /** Next patrol car up the road still parked, m ahead, or Infinity. */
+  ahead = Infinity;
+  private readonly track: Track;
+  private readonly random: () => number;
+  private sliding = 0;
+  private since = 0;
+
+  constructor(track: Track, spec: CarSpec, count: number, random: () => number = Math.random) {
+    this.track = track;
+    this.random = random;
+    this.patrols = track.layBys.slice(0, count).map((bay) => new Patrol(track, spec, bay));
+  }
+
+  /** Back to quiet, with the patrol cars moved to a different set of bends. */
+  restart(): void {
+    this.state = 'quiet';
+    this.bust = 0;
+    this.away = 0;
+    this.distance = Infinity;
+    this.ahead = Infinity;
+    this.sliding = 0;
+    this.since = 0;
+    const before = this.patrols.map((p) => p.bay);
+    let picks = this.pick();
+    while (picks.every((b, i) => b === before[i])) picks = this.pick();
+    this.patrols.forEach((p, i) => p.park(picks[i]));
+  }
+
+  /** One lay-by from each stretch of the pass, so they are never bunched up. */
+  private pick(): LayBy[] {
+    const bays = this.track.layBys;
+    const n = this.patrols.length;
+    return this.patrols.map((_, i) => {
+      const from = Math.floor((i * bays.length) / n);
+      const to = Math.floor(((i + 1) * bays.length) / n);
+      return bays[from + Math.floor(this.random() * (to - from))];
+    });
+  }
+
+  /** Works out the chase after everybody has moved. */
+  update(dt: number, run: Run): PoliceEvent | null {
+    if (this.state === 'busted') return null;
+    const t = run.car.tuning;
+    let event: PoliceEvent | null = null;
+
+    this.sliding = run.score.drifting ? this.sliding + dt : 0;
+    this.ahead = Infinity;
+    for (const p of this.patrols) {
+      if (p.state !== 'parked') continue;
+      const to = p.s - run.s;
+      if (to > 0) this.ahead = Math.min(this.ahead, to);
+      if (this.sliding > NOTICE && Math.abs(to) < t.policeRange) {
+        p.chase();
+        this.since = 0;
+        this.away = 0;
+        if (this.state === 'quiet') event = { kind: 'chase' };
+        this.state = 'chase';
+      }
+    }
+    if (this.state !== 'chase') return null;
+
+    this.since += dt;
+    this.distance = Infinity;
+    for (const p of this.patrols) {
+      if (p.state === 'chasing') this.distance = Math.min(this.distance, Math.hypot(p.s - run.s, p.offset - run.offset));
+    }
+    // The first moments are theirs: nobody is caught by a car still pulling out.
+    const close = this.distance < t.bustDistance && this.since > t.bustGrace;
+    this.bust = clamp(this.bust + (close ? dt / t.bustTime : -dt / t.bustDrain), 0, 1);
+    // And nobody has got away until the patrol car has had time to give chase.
+    this.away = this.distance > t.escapeDistance && this.since > PURSUIT ? Math.min(1, this.away + dt / t.escapeTime) : Math.max(0, this.away - dt / 2);
+
+    if (this.bust >= 1) {
+      this.state = 'busted';
+      return { kind: 'busted' };
+    }
+    if (this.away >= 1) {
+      this.end();
+      return { kind: 'escaped' };
+    }
+    return event;
+  }
+
+  /** Calls everybody off. */
+  end(): void {
+    if (this.state !== 'chase') return;
+    this.state = 'quiet';
+    this.bust = 0;
+    this.away = 0;
+    this.distance = Infinity;
+    for (const p of this.patrols) if (p.state === 'chasing') p.standDown();
+  }
+}

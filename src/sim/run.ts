@@ -2,6 +2,7 @@ import { COUPE } from '../cars/coupe';
 import type { CarSpec } from '../cars/spec';
 import { NO_INPUT, type CarInput } from './car';
 import { collideCars } from './contact';
+import { Police, type PoliceEvent } from './police';
 import { GRID, Rival } from './rival';
 import { DriftScore, type ScoreEvent } from './score';
 import { FixedStepper } from './stepper';
@@ -16,11 +17,14 @@ export type RunEvent =
   | ScoreEvent
   | { kind: 'hit'; impact: number }
   | { kind: 'bump'; impact: number; x: number; z: number }
+  | PoliceEvent
   | { kind: 'finish' };
 
 export interface RunOptions {
   /** The car the rival drives. Leave out to run alone. */
   rival?: CarSpec;
+  /** Patrol cars to park along the pass, and where their luck comes from. */
+  police?: { spec: CarSpec; count: number; random?: () => number };
 }
 
 /** One trip down the pass: the player's car, everyone else, clock and score. */
@@ -28,18 +32,28 @@ export class Run extends Vehicle {
   readonly stepper = new FixedStepper();
   readonly score = new DriftScore();
   readonly rival: Rival | null;
+  readonly police: Police | null;
   /** Every car except the player's. */
   readonly others: Vehicle[] = [];
   time = 0;
   finished = false;
+  busted = false;
   readonly events: RunEvent[] = [];
   private bumpQuiet = 0;
 
   constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
     super(track, tuning, spec);
     this.rival = options.rival ? new Rival(track, options.rival) : null;
+    const { police } = options;
+    this.police = police ? new Police(track, police.spec, police.count, police.random) : null;
     if (this.rival) this.others.push(this.rival);
+    if (this.police) this.others.push(...this.police.patrols);
     this.restart();
+  }
+
+  /** The run has ended, one way or the other. */
+  get over(): boolean {
+    return this.finished || this.busted;
   }
 
   /** Back to the top with a clean slate. */
@@ -48,9 +62,11 @@ export class Run extends Vehicle {
     this.time = 0;
     this.started = false;
     this.finished = false;
+    this.busted = false;
     this.events.length = 0;
     this.placeAt(this.track.startS, this.rival ? -GRID : 0);
     this.rival?.restart();
+    this.police?.restart();
   }
 
   /** Back on the road, pointing down the pass. The clock keeps going. */
@@ -71,12 +87,16 @@ export class Run extends Vehicle {
     if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
     const forward = this.car.out.forward;
     if (!this.started) input = { ...NO_INPUT, handbrake: true };
-    else if (this.finished) {
+    else if (this.over) {
       input = { ...NO_INPUT, steer: input.steer, brake: forward > 1 ? 0.7 : 0, handbrake: forward <= 1 };
     }
     const rivalInput = this.rival?.think(dt, this, this.others, this.car.tuning);
 
+    const patrols = this.police?.patrols ?? [];
+    const orders = patrols.map((p) => p.think(dt, this, this.others, this.car.tuning));
+
     this.drive(dt, input);
+    patrols.forEach((p, i) => p.drive(dt, orders[i]));
     if (this.rival && rivalInput) this.rival.drive(dt, rivalInput);
 
     this.collide(dt);
@@ -89,11 +109,17 @@ export class Run extends Vehicle {
       if (contact.impact > HARD_HIT) this.push(this.score.lose('rail'));
     }
 
-    if (this.finished) return;
+    if (this.over) return;
     if (this.started) this.time += dt;
     this.push(this.score.step(dt, this.car.out.drift, this.car.out.speed));
-    if (this.s >= this.track.finishS) {
+    const news = this.police?.update(dt, this);
+    if (news) this.events.push(news);
+    if (news?.kind === 'busted') {
+      this.push(this.score.lose('busted'));
+      this.busted = true;
+    } else if (this.s >= this.track.finishS) {
       this.push(this.score.bank());
+      this.police?.end();
       this.finished = true;
       this.events.push({ kind: 'finish' });
     }

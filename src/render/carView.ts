@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import type { CarSpec } from '../cars/spec';
 import type { Vehicle } from '../sim/vehicle';
 import type { Pose } from '../sim/vehicle';
-import { CarModel } from './carModel';
+import { BEACONS, CarModel } from './carModel';
 import { lightCone, type Halos, type SkidMarks, type Smoke } from './effects';
 import type { SceneDepth } from './post';
 import { clamp, smoothstep } from './toon';
 
 export const HEAD_COLOUR = new THREE.Color(0xffeec4);
 const TAIL_COLOUR = new THREE.Color(0xff3524);
-/** Lamp glows each car needs. */
-export const HALOS_PER_CAR = 4;
+/** Lamp glows each car needs: two in front, two behind, two on the roof. */
+export const HALOS_PER_CAR = 6;
+/** Swaps between the roof lights a second. Kept slow to be easy on the eyes. */
+const FLASH_RATE = 2.2;
 
 /** The effects every car shares. `slot` keeps their marks and glows apart. */
 export interface SharedEffects {
@@ -25,6 +27,11 @@ export class CarView {
   readonly beams = new THREE.Group();
   /** Lamps on. A parked car can sit dark. */
   lit = true;
+  /** Roof lights flashing. */
+  alarm = false;
+  /** Which half of the roof lights is lit, 0 to 1 each. */
+  readonly beacon = [0, 0];
+  private flashTime = Math.random();
   private readonly spec: CarSpec;
   private readonly slot: number;
   private readonly fx: SharedEffects;
@@ -67,6 +74,11 @@ export class CarView {
     this.beams.position.copy(root.position);
     this.beams.quaternion.copy(root.quaternion);
     this.beams.visible = this.visible && this.lit;
+    this.flashTime += dt * FLASH_RATE;
+    const left = this.flashTime % 1 < 0.5;
+    this.beacon[0] = this.alarm && left ? 1 : 0;
+    this.beacon[1] = this.alarm && !left ? 1 : 0;
+    this.model.setBeacons(this.beacon[0], this.beacon[1]);
   }
 
   /** Lamps only glare at a camera they point towards. */
@@ -77,13 +89,18 @@ export class CarView {
     const front = smoothstep(0.25, 0.8, view) * on;
     const back = smoothstep(0.25, 0.8, -view) * on;
     const braking = v.car.out.braking;
-    const { lamps } = this.spec.body;
+    const { lamps, lightbar } = this.spec.body;
     [1, -1].forEach((side, i) => {
       const slot = this.slot * HALOS_PER_CAR + i;
       const [fx, fy, fz] = lamps.front;
       const [rx, ry, rz] = lamps.rear;
       this.fx.halos.set(slot, this.at(side * fx, fy, fz), 1.15, HEAD_COLOUR, 0.5 * front);
       this.fx.halos.set(slot + 2, this.at(side * rx, ry, rz), braking ? 1.6 : 0.8, TAIL_COLOUR, (braking ? 0.7 : 0.25) * back);
+      if (lightbar) {
+        const [bx, by, bz] = lightbar.at;
+        const glow = this.visible ? this.beacon[i] * 0.85 : 0;
+        this.fx.halos.set(slot + 4, this.at(bx + side * lightbar.half * 0.6, by + 0.08, bz), 3.2, BEACONS[i], glow);
+      }
     });
   }
 

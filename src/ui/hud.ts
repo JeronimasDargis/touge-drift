@@ -20,7 +20,7 @@ const KEYS: [string, string][] = [
   ['M', 'Sound on or off'],
 ];
 
-export type Card = 'title' | 'paused' | 'finish' | null;
+export type Card = 'title' | 'paused' | 'finish' | 'busted' | null;
 
 /** Speed, drift angle, score and the cards shown over the game. */
 export class Hud {
@@ -41,6 +41,12 @@ export class Hud {
       </div>
       <div class="drift" data-id="drift">
         <span data-id="points">0</span><em data-id="multiplier">×1</em>
+      </div>
+      <div class="glare" data-id="glare"><i></i><i></i></div>
+      <div class="heat" data-id="heat" hidden>
+        <div><b data-id="heatTitle">Chase</b><span data-id="heatNote"></span></div>
+        <div class="meter" role="meter" aria-label="Bust meter" aria-valuemin="0" aria-valuemax="100" data-id="meter"><i data-id="bust"></i></div>
+        <div class="away"><i data-id="away"></i></div>
       </div>
       <div class="toast" data-id="toast" role="status"></div>
       <div class="angle">
@@ -96,6 +102,13 @@ export class Hud {
         ${keys}<p class="go">Press W or ↑ to set off</p>`;
     } else if (card === 'paused') {
       e.innerHTML = `<h2>Paused</h2>${keys}<p class="go">Press P to carry on</p>`;
+    } else if (card === 'busted') {
+      e.innerHTML = `<h2 class="bust">Busted</h2>
+        <p class="lead">The patrol stayed on your bumper too long. A busted run does not count towards your best score.</p>
+        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
+        <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
+        <div><small>Time</small><b>${time(run.time)}</b></div></div>
+        <p class="go">Press R to go again</p>`;
     } else {
       const best = run.score.total >= bestRun && run.score.total > 0;
       e.innerHTML = `<h2>Bottom of the pass</h2>
@@ -133,6 +146,8 @@ export class Hud {
       this.text('rival', rival.finished ? 'Rival is down' : `Rival ${where}`);
     }
 
+    this.heat(run);
+
     const active = score.running > 4;
     this.el.drift.classList.toggle('on', active);
     this.el.drift.classList.toggle('live', score.drifting);
@@ -141,5 +156,32 @@ export class Hud {
       this.text('multiplier', `×${score.multiplier}`);
     }
     if (this.toastLeft > 0 && (this.toastLeft -= dt) <= 0) this.el.toast.classList.remove('show');
+  }
+
+  /** The chase panel: who is near, how close to busted, how close to clear. */
+  private heat(run: Run): void {
+    const { police } = run;
+    if (!police) return;
+    const range = run.car.tuning.policeRange;
+    const chase = police.state !== 'quiet';
+    const near = !chase && police.ahead < range + 70 && !run.over;
+    this.el.heat.hidden = !chase && !near;
+    this.el.heat.classList.toggle('chase', chase);
+    this.el.glare.classList.toggle('on', chase && !run.over);
+    if (chase) {
+      const { bust, away, distance } = police;
+      const filling = bust > 0 && distance < run.car.tuning.bustDistance;
+      this.text('heatTitle', filling ? 'Too close!' : away > 0 ? 'Losing them' : 'Chase');
+      this.text('heatNote', Number.isFinite(distance) ? `${Math.round(distance)} m` : '');
+      this.el.bust.style.transform = `scaleX(${bust.toFixed(3)})`;
+      this.el.away.style.transform = `scaleX(${away.toFixed(3)})`;
+      this.el.meter.setAttribute('aria-valuenow', String(Math.round(bust * 100)));
+      this.el.heat.classList.toggle('hot', filling);
+    } else if (near) {
+      const inRange = police.ahead < range;
+      this.text('heatTitle', inRange ? 'In their sight' : 'Patrol car ahead');
+      this.text('heatNote', `${Math.round(police.ahead / 5) * 5} m`);
+      this.el.heat.classList.remove('hot');
+    }
   }
 }

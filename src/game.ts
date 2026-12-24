@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
 import { COUPE } from './cars/coupe';
+import { PATROL } from './cars/patrol';
 import type { CarSpec } from './cars/spec';
 import { Input, type Command } from './input';
+import { BEACONS } from './render/carModel';
 import { CarView, HALOS_PER_CAR, HEAD_COLOUR, type SharedEffects } from './render/carView';
 import { ChaseCamera } from './render/chaseCamera';
 import { Halos, SkidMarks, Smoke, Sparks, lightCone } from './render/effects';
@@ -13,6 +15,7 @@ import { buildRoad, buildWalls } from './render/road';
 import { buildSky } from './render/sky';
 import { smoothstep } from './render/toon';
 import { Autopilot } from './sim/autopilot';
+import { Patrol } from './sim/police';
 import { Run } from './sim/run';
 import { FIXED_DT } from './sim/stepper';
 import { Track } from './sim/track';
@@ -22,6 +25,7 @@ import { TuningPanel, loadTuning } from './ui/panel';
 
 const BEST = 'touge-drift.best';
 const LAMP_LIGHTS = 3;
+const PATROLS = 3;
 const LAMP_COLOUR = new THREE.Color(0xffc27a);
 const TAIL_COLOUR = new THREE.Color(0xff3524);
 
@@ -54,6 +58,8 @@ export class Game {
   private readonly moon = new THREE.DirectionalLight(0x9db8ff, 1.35);
   private readonly heads = new THREE.SpotLight(HEAD_COLOUR, 190, 100, 0.56, 0.6, 1.15);
   private readonly tailLight = new THREE.PointLight(TAIL_COLOUR, 0, 9, 1.6);
+  /** One real light stands in for whichever roof lights are nearest. */
+  private readonly beaconLight = new THREE.PointLight(0xffffff, 0, 30, 1.3);
   private readonly lamps: Lamp[];
   private readonly lampLights: THREE.SpotLight[] = [];
   private readonly sound = new Sound();
@@ -78,7 +84,7 @@ export class Game {
 
     const tuning = loadTuning(defaultTuning(this.spec.tuning));
     const track = new Track();
-    this.run = new Run(track, tuning, this.spec, { rival: RIVAL });
+    this.run = new Run(track, tuning, this.spec, { rival: RIVAL, police: { spec: PATROL, count: PATROLS } });
     this.pilot = query.has('demo') ? new Autopilot() : null;
 
     const ground = new Ground(track);
@@ -119,6 +125,7 @@ export class Game {
     };
     this.me = view(this.spec, 0);
     if (this.run.rival) this.them.push(view(this.run.rival.spec, 1));
+    for (const _ of this.run.police?.patrols ?? []) this.them.push(view(PATROL, 1 + this.them.length));
 
     this.hud = new Hud(hudRoot);
     this.panel = new TuningPanel(document.body, tuning, defaultTuning(this.spec.tuning));
@@ -129,7 +136,7 @@ export class Game {
 
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && !this.waiting && !this.run.finished) this.setPaused(true);
+      if (document.hidden && !this.waiting && !this.run.over) this.setPaused(true);
     });
     addEventListener('pointerdown', () => this.sound.start());
     this.resize();
@@ -148,7 +155,7 @@ export class Game {
     Object.assign(shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 160 });
     shadow.bias = -0.0006;
     shadow.normalBias = 0.06;
-    this.scene.add(this.moon, this.moon.target, this.heads, this.heads.target, this.tailLight);
+    this.scene.add(this.moon, this.moon.target, this.heads, this.heads.target, this.tailLight, this.beaconLight);
     for (let i = 0; i < LAMP_LIGHTS; i++) {
       const l = new THREE.SpotLight(LAMP_COLOUR, 0, 22, 0.95, 0.35, 0.9);
       this.lampLights.push(l);
@@ -175,10 +182,10 @@ export class Game {
     } else if (this.waiting) {
       if (c === 'any') this.begin();
     } else if (c === 'pause') {
-      if (!this.run.finished) this.setPaused(!this.paused);
+      if (!this.run.over) this.setPaused(!this.paused);
     } else if (this.paused) {
       return;
-    } else if (c === 'restart' || (c === 'reset' && this.run.finished)) {
+    } else if (c === 'restart' || (c === 'reset' && this.run.over)) {
       this.run.restart();
       this.skids.clear();
       this.smoke.clear();
@@ -266,7 +273,14 @@ export class Game {
           this.sound.chime(0);
         }
       } else if (e.kind === 'lost') {
-        if (e.points >= 100) hud.toast(e.reason === 'spin' ? 'Spun out, drift lost' : 'Hit the rail, drift lost', 'bad');
+        if (e.points >= 100 && e.reason !== 'busted') hud.toast(e.reason === 'spin' ? 'Spun out, drift lost' : 'Hit the rail, drift lost', 'bad');
+      } else if (e.kind === 'chase') {
+        hud.toast('They saw that. Lose them!', 'bad');
+      } else if (e.kind === 'escaped') {
+        hud.toast('You lost them');
+        this.sound.chime(4);
+      } else if (e.kind === 'busted') {
+        hud.show('busted', run);
       } else {
         this.finish();
       }
@@ -308,10 +322,25 @@ export class Game {
     this.tailLight.position.copy(at(0, 0.5, -3.1));
     this.tailLight.intensity = braking ? 4.5 : 1.4;
     this.me.glare(camera.position, run, pose);
+    this.beaconLight.intensity = 0;
+    let nearest = 70;
     run.others.forEach((o, i) => {
       const p = o.poseAt(run.stepper.alpha);
-      this.them[i].place(dt, o, p);
-      this.them[i].glare(camera.position, o, p);
+      const view = this.them[i];
+      if (o instanceof Patrol) {
+        view.alarm = o.state === 'chasing';
+        view.lit = o.state !== 'parked';
+      }
+      view.place(dt, o, p);
+      view.glare(camera.position, o, p);
+      const away = view.model.root.position.distanceTo(root.position);
+      if (view.alarm && away < nearest) {
+        nearest = away;
+        const lit = view.beacon[0] ? 0 : 1;
+        this.beaconLight.color.copy(BEACONS[lit]);
+        this.beaconLight.position.copy(view.at(lit ? -0.4 : 0.4, 2.1, 0));
+        this.beaconLight.intensity = 55;
+      }
     });
     this.carHalos.flush();
 

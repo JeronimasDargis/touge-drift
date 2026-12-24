@@ -14,7 +14,7 @@ export interface Chassis {
   halfWidth: number;
 }
 
-export type Finish = 'paint' | 'trim' | 'black' | 'steel' | 'headlight' | 'indicator' | 'tail';
+export type Finish = 'paint' | 'trim' | 'accent' | 'black' | 'steel' | 'headlight' | 'indicator' | 'tail';
 
 export interface BodyPart {
   finish: Finish;
@@ -35,7 +35,7 @@ export interface CarBody {
   /** Wheel centre from the middle of the car. */
   track: number;
   archRadius: number;
-  colours: { paint: number; trim: number; glass: number; rim: number };
+  colours: { paint: number; trim: number; glass: number; rim: number; accent?: number };
   /** Side outline above the sills, tail to nose. Wheel arches are added. */
   outline: SidePoint[];
   /** Windscreen foot, roof front, roof rear, hatch foot. */
@@ -49,6 +49,12 @@ export interface CarBody {
   /** Height of the coloured lower flank, and how far it runs each way. */
   flank: { top: number; front: number; rear: number } | null;
   parts: BodyPart[];
+  /** Flat shapes laid on both sides, in the side view. */
+  decals?: { finish: Finish; points: SidePoint[] }[];
+  /** Lettering on both sides: centre in the side view, and height. */
+  lettering?: { text: string; at: SidePoint; size: number; colour: string };
+  /** Flashing roof lights: middle, up, forward, and half the width. */
+  lightbar?: { at: [number, number, number]; half: number };
   /** Headlamp and tail lamp on the left side: left of centre, up, forward. */
   lamps: { front: [number, number, number]; rear: [number, number, number] };
   plate: { region: string; number: string; at: [number, number, number] };

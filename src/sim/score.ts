@@ -11,7 +11,7 @@ const MAX_MULTIPLIER = 8;
 export type ScoreEvent =
   | { kind: 'link'; multiplier: number }
   | { kind: 'banked'; points: number }
-  | { kind: 'lost'; points: number; reason: 'rail' | 'spin' };
+  | { kind: 'lost'; points: number; reason: 'rail' | 'spin' | 'busted' };
 
 /**
  * Points for angle times speed. Swinging into the opposite direction raises
@@ -43,7 +43,7 @@ export class DriftScore {
     this.gap = 0;
   }
 
-  lose(reason: 'rail' | 'spin'): ScoreEvent | null {
+  lose(reason: 'rail' | 'spin' | 'busted'): ScoreEvent | null {
     const points = Math.round(this.running * this.multiplier);
     this.drop();
     return points > 0 ? { kind: 'lost', points, reason } : null;

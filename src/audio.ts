@@ -14,6 +14,9 @@ export class Sound {
   private hiss!: { filter: BiquadFilterNode; gain: GainNode };
   private wind!: { filter: BiquadFilterNode; gain: GainNode };
   private squeal!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
+  private siren!: { a: OscillatorNode; b: OscillatorNode; gain: GainNode };
+  private other!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
+  private wail = 0;
   private wobble = 0;
 
   start(): void {
@@ -79,6 +82,26 @@ export class Sound {
     a.start();
     b.start();
     this.squeal = { a, b, filter, gain };
+
+    this.siren = this.pair('square', 'triangle', 1700);
+    this.other = this.pair('sawtooth', 'sawtooth', 600);
+  }
+
+  /** Two oscillators through one filter, silent until turned up. */
+  private pair(first: OscillatorType, second: OscillatorType, cutoff: number): { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } {
+    const ctx = this.ctx!;
+    const [a, b] = [first, second].map((type) => Object.assign(ctx.createOscillator(), { type }));
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = cutoff;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    a.connect(filter);
+    b.connect(filter);
+    filter.connect(gain).connect(this.master);
+    a.start();
+    b.start();
+    return { a, b, filter, gain };
   }
 
   private noiseVoice(type: BiquadFilterType, frequency: number, q: number): { filter: BiquadFilterNode; gain: GainNode } {
@@ -129,6 +152,32 @@ export class Sound {
     to(this.hiss.gain.gain, slide * 0.24, 0.05);
     to(this.wind.filter.frequency, 250 + out.speed * 26);
     to(this.wind.gain.gain, clamp((out.speed / 45) ** 2, 0, 1) * 0.3);
+
+    // The nearest other engine, fading with distance.
+    let near = 60;
+    let revving = 0;
+    for (const o of run.others) {
+      const d = Math.hypot(o.car.state.x - state.x, o.car.state.z - state.z);
+      if (d > near || o.car.out.speed < 1) continue;
+      near = d;
+      revving = o.car.state.rpm;
+    }
+    if (revving > 0) {
+      to(this.other.a.frequency, revving / 31, 0.03);
+      to(this.other.b.frequency, revving / 62, 0.03);
+      to(this.other.filter.frequency, 300 + revving * 0.16);
+    }
+    to(this.other.gain.gain, revving > 0 ? 0.11 * (1 - near / 60) ** 2 : 0, 0.08);
+
+    // An invented two-part siren: a slow rise with a quick dip at the top.
+    const chased = run.police?.state === 'chase';
+    this.wail = (this.wail + dt * 0.55) % 1;
+    const rise = this.wail < 0.8 ? this.wail / 0.8 : 1 - (this.wail - 0.8) / 0.2;
+    const tone = 520 + 420 * rise;
+    to(this.siren.a.frequency, tone, 0.03);
+    to(this.siren.b.frequency, tone * 1.335, 0.03);
+    const far = chased ? run.police!.distance : Infinity;
+    to(this.siren.gain.gain, chased ? 0.012 + 0.055 * clamp(1 - far / 80, 0, 1) ** 1.5 : 0, 0.15);
   }
 
   hit(impact: number): void {

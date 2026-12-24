@@ -62,7 +62,7 @@ export function buildTrees(track: Track, ground: Ground): THREE.Group {
     const z = p.z - p.tx * o + (random() - 0.5) * 6;
     if (noise(x * 0.03, z * 0.03) < 0.3) continue;
     const g = ground.sample(x, z);
-    if (g.road < 11.5) continue;
+    if (g.road < 11.5 + g.bay * 1.4) continue;
     const kind = noise(x * 0.015 + 7, z * 0.015) > 0.6 ? 1 : 0;
     const size = (kind ? 0.9 : 0.85) + random() * 0.75;
     const key = `${kind}:${Math.floor(x / CHUNK)}:${Math.floor(z / CHUNK)}`;

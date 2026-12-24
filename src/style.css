@@ -17,7 +17,7 @@ body { margin: 0; overflow: hidden; }
 #hud small { font-size: 12px; font-weight: 600; color: var(--blue); }
 #hud b { font-weight: 800; }
 .score, .run, .angle, .speed, .drift, .toast { position: absolute; text-shadow: 0 2px 0 rgba(8, 10, 24, 0.75); transition: opacity 0.2s; }
-.covered > :is(.score, .run, .angle, .speed, .drift, .toast) { opacity: 0; }
+.covered > :is(.heat, .glare, .score, .run, .angle, .speed, .drift, .toast) { opacity: 0; }
 
 .score { left: 28px; top: 22px; display: grid; }
 .score b { font-size: 38px; line-height: 1; font-style: italic; }
@@ -28,13 +28,34 @@ body { margin: 0; overflow: hidden; }
 .pass u { position: absolute; top: 0; width: 5px; height: 100%; margin-left: -2px; background: var(--amber); }
 .pass i, .revs i { display: block; height: 100%; background: var(--paper); transform-origin: left; transform: scaleX(0); }
 
-.drift { left: 50%; top: 11%; transform: translateX(-50%) rotate(-3deg) scale(0.9); opacity: 0; display: flex; align-items: baseline; gap: 12px; font-style: italic; font-weight: 900; }
+.drift { left: 50%; top: max(11%, 88px); transform: translateX(-50%) rotate(-3deg) scale(0.9); opacity: 0; display: flex; align-items: baseline; gap: 12px; font-style: italic; font-weight: 900; }
 .drift.on { opacity: 0.6; }
 .drift.live { opacity: 1; transform: translateX(-50%) rotate(-3deg) scale(1); }
 .drift span { font-size: 58px; line-height: 1; -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; }
 .drift em { font-size: 34px; color: var(--amber); -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; }
 
-.toast { left: 50%; top: 23%; transform: translate(-50%, 10px); opacity: 0; font-size: 21px; font-weight: 800; font-style: italic; white-space: nowrap; padding: 4px 16px; background: var(--ink); }
+.heat { position: absolute; left: 50%; top: 18px; width: 300px; transform: translateX(-50%); padding: 7px 14px 9px; background: rgba(14, 17, 34, 0.86); border-left: 5px solid var(--amber); }
+.heat > div:first-child { display: flex; justify-content: space-between; font-size: 17px; font-style: italic; }
+.heat span { font-weight: 700; }
+.heat :is(.meter, .away) { display: none; background: #2a2f4a; overflow: hidden; transform: skewX(-18deg); }
+.heat.chase { border-color: #ff4a72; }
+.heat.chase :is(.meter, .away) { display: block; }
+.heat .meter { height: 12px; margin-top: 6px; }
+.heat .away { height: 4px; margin-top: 4px; }
+.heat i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); }
+.heat .meter i { background: #ff4a72; }
+.heat .away i { background: #6fe3bd; }
+.heat.hot b { color: #ff8ea6; }
+.glare { position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s; }
+.glare.on { opacity: 1; }
+.glare i { position: absolute; top: 0; bottom: 0; width: 16%; opacity: 0.12; }
+.glare i:first-child { left: 0; background: linear-gradient(90deg, #ff2f62, transparent); }
+.glare i:last-child { right: 0; background: linear-gradient(-90deg, #4fb4ff, transparent); }
+.glare.on i { animation: beacon 0.9s ease-in-out infinite alternate; }
+.glare.on i:last-child { animation-delay: -0.9s; }
+@keyframes beacon { from { opacity: 0.05; } to { opacity: 0.34; } }
+
+.toast { left: 50%; top: max(23%, 166px); transform: translate(-50%, 10px); opacity: 0; font-size: 21px; font-weight: 800; font-style: italic; white-space: nowrap; padding: 4px 16px; background: var(--ink); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); transition: opacity 0.12s, transform 0.12s; }
 .toast.good { color: var(--amber); }
 .toast.bad { color: #ff8e78; }
@@ -66,6 +87,7 @@ body { margin: 0; overflow: hidden; }
 .card dd { margin: 0; color: #cfd6ea; }
 .card .pad { font-size: 13px; color: var(--blue); }
 .card .go { margin: 4px 0 0; font-size: 19px; font-weight: 800; color: var(--amber); }
+.card h2.bust { font-size: 54px; color: #ff6b8a; }
 .result { display: flex; gap: 28px; margin-bottom: 14px; }
 .result div { display: grid; }
 .result b { font-size: 27px; }
@@ -91,4 +113,5 @@ body { margin: 0; overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast, .drift { transition: none; }
+  .glare.on i { animation: none; opacity: 0.2; }
 }
