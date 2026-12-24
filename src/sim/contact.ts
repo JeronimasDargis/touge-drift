@@ -12,6 +12,9 @@ export interface CarContact {
   impact: number;
   x: number;
   z: number;
+  /** From the first car towards the second. */
+  nx: number;
+  nz: number;
 }
 
 /**
@@ -114,5 +117,5 @@ export function collideCars(a: Car, b: Car): CarContact | null {
   }
   a.readMotion();
   b.readMotion();
-  return { impact, x, z };
+  return { impact, x, z, nx, nz };
 }

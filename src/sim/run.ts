@@ -1,7 +1,7 @@
 import { COUPE } from '../cars/coupe';
 import type { CarSpec } from '../cars/spec';
 import { NO_INPUT, type CarInput } from './car';
-import { collideCars } from './contact';
+import { collideCars, type CarContact } from './contact';
 import { Police, type PoliceEvent } from './police';
 import { GRID, Rival } from './rival';
 import { DriftScore, type ScoreEvent } from './score';
@@ -12,12 +12,19 @@ import { Vehicle, type Pose } from './vehicle';
 
 /** A hit harder than this, m/s into the rail, loses the drift under way. */
 const HARD_HIT = 2.2;
+/** Other cars alone can batter the player this far. The rest takes a rail. */
+const CAR_LIMIT = 0.85;
+/** Longest a wrecked car rolls before the run is called, s. */
+const LAST_ROLL = 5;
 
 export type RunEvent =
   | ScoreEvent
   | { kind: 'hit'; impact: number }
   | { kind: 'bump'; impact: number; x: number; z: number }
   | PoliceEvent
+  /** The engine has died, and then the car has rolled to a stop. */
+  | { kind: 'breakdown' }
+  | { kind: 'wrecked' }
   | { kind: 'finish' };
 
 export interface RunOptions {
@@ -38,8 +45,12 @@ export class Run extends Vehicle {
   time = 0;
   finished = false;
   busted = false;
+  /** Broken down for good. */
+  wrecked = false;
   readonly events: RunEvent[] = [];
   private bumpQuiet = 0;
+  /** Time spent rolling with a dead engine, s, or -1. */
+  private rolling = -1;
 
   constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
     super(track, tuning, spec);
@@ -53,11 +64,14 @@ export class Run extends Vehicle {
 
   /** The run has ended, one way or the other. */
   get over(): boolean {
-    return this.finished || this.busted;
+    return this.finished || this.busted || this.wrecked;
   }
 
-  /** Back to the top with a clean slate. */
+  /** Back to the top with a clean slate and a repaired car. */
   restart(): void {
+    this.damage.repair();
+    this.wrecked = false;
+    this.rolling = -1;
     this.score.reset();
     this.time = 0;
     this.started = false;
@@ -69,7 +83,7 @@ export class Run extends Vehicle {
     this.police?.restart();
   }
 
-  /** Back on the road, pointing down the pass. The clock keeps going. */
+  /** Back on the road, pointing down the pass. The clock keeps going, and nothing is mended. */
   recover(): void {
     this.score.lose('rail');
     const s = Math.min(Math.max(this.s, this.track.startS), this.track.length - 12);
@@ -88,8 +102,10 @@ export class Run extends Vehicle {
     const forward = this.car.out.forward;
     if (!this.started) input = { ...NO_INPUT, handbrake: true };
     else if (this.over) {
-      input = { ...NO_INPUT, steer: input.steer, brake: forward > 1 ? 0.7 : 0, handbrake: forward <= 1 };
+      input = { ...NO_INPUT, steer: input.steer, brake: forward > 1 ? (this.wrecked ? 0.25 : 0.7) : 0, handbrake: forward <= 1 };
     }
+    const t = this.car.tuning;
+    if (t.damage === 0) for (const v of [this, ...this.others]) if (v.damage.wear > 0) v.damage.repair();
     const rivalInput = this.rival?.think(dt, this, this.others, this.car.tuning);
 
     const patrols = this.police?.patrols ?? [];
@@ -101,15 +117,35 @@ export class Run extends Vehicle {
 
     this.collide(dt);
 
-    for (const o of this.others) o.settle(dt);
+    for (const o of this.others) {
+      o.damage.step(dt);
+      o.scuff(t, o.settle(dt), t.damageOthers);
+    }
+    this.damage.step(dt);
     const wasTouching = this.touchingRail;
     const contact = this.settle(dt);
     if (contact.touching) {
       if (contact.impact > 0.8 && !wasTouching) this.events.push({ kind: 'hit', impact: contact.impact });
       if (contact.impact > HARD_HIT) this.push(this.score.lose('rail'));
+      if (!this.over) this.scuff(t, contact);
     }
 
+    if (this.rolling >= 0) {
+      this.rolling += dt;
+      if (this.car.out.speed < 0.5 || this.rolling > LAST_ROLL) {
+        this.rolling = -1;
+        this.events.push({ kind: 'wrecked' });
+      }
+    }
     if (this.over) return;
+    if (this.damage.wrecked) {
+      this.push(this.score.lose('wrecked'));
+      this.police?.stop();
+      this.wrecked = true;
+      this.rolling = 0;
+      this.events.push({ kind: 'breakdown' });
+      return;
+    }
     if (this.started) this.time += dt;
     this.push(this.score.step(dt, this.car.out.drift, this.car.out.speed));
     const news = this.police?.update(dt, this);
@@ -128,13 +164,24 @@ export class Run extends Vehicle {
   private collide(dt: number): void {
     this.bumpQuiet = Math.max(0, this.bumpQuiet - dt);
     const { others } = this;
+    const t = this.car.tuning;
+    // The lighter car comes off worse.
+    const share = (v: Vehicle, w: Vehicle): number => (2 * w.car.tuning.mass) / (v.car.tuning.mass + w.car.tuning.mass);
+    const crash = (v: Vehicle, w: Vehicle, h: CarContact, scale: number, limit: number): void => {
+      if (v !== this || !this.over) v.struck(t, h.x, h.z, -h.nx, -h.nz, h.impact * share(v, w) * scale, limit);
+      w.struck(t, h.x, h.z, h.nx, h.nz, h.impact * share(w, v) * scale);
+    };
     for (let i = 0; i < others.length; i++) {
       const hit = collideCars(this.car, others[i].car);
+      if (hit) crash(this, others[i], hit, 1, CAR_LIMIT);
       if (hit && hit.impact > 0.5 && this.bumpQuiet === 0) {
         this.bumpQuiet = 0.25;
         this.events.push({ kind: 'bump', ...hit });
       }
-      for (let k = i + 1; k < others.length; k++) collideCars(others[i].car, others[k].car);
+      for (let k = i + 1; k < others.length; k++) {
+        const knock = collideCars(others[i].car, others[k].car);
+        if (knock) crash(others[i], others[k], knock, 0.7, 1);
+      }
     }
   }
 

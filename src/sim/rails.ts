@@ -8,9 +8,14 @@ export interface RailContact {
   touching: boolean;
   /** Speed into the rail at first contact, m/s. */
   impact: number;
-  /** Contact point in the world. */
+  /** Where the hardest contact was, in the world. */
   x: number;
   z: number;
+  /** Which way the rail pushes back there. */
+  nx: number;
+  nz: number;
+  /** Energy rubbed away along the rail this step, J per kg of car. */
+  rub: number;
 }
 
 function wrap(a: number): number {
@@ -27,7 +32,7 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
   const s = car.state;
   const t = car.tuning;
   const { halfLength, halfWidth } = car.chassis;
-  const contact: RailContact = { touching: false, impact: 0, x: 0, z: 0 };
+  const contact: RailContact = { touching: false, impact: 0, x: 0, z: 0, nx: 0, nz: 0, rub: 0 };
 
   for (let pass = 0; pass < 3; pass++) {
     let depth = 0;
@@ -65,9 +70,11 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
     }
     if (depth <= 0) break;
 
+    const first = !contact.touching;
     contact.touching = true;
-    contact.x = s.x + px;
-    contact.z = s.z + pz;
+    const hx = s.x + px;
+    const hz = s.z + pz;
+    if (first) Object.assign(contact, { x: hx, z: hz, nx, nz });
     s.x += nx * (depth + 0.002);
     s.z += nz * (depth + 0.002);
 
@@ -75,7 +82,7 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
     const vz = s.vz - s.yawRate * px;
     const into = -(vx * nx + vz * nz);
     if (into <= 0) continue;
-    contact.impact = Math.max(contact.impact, into);
+    if (into > contact.impact) Object.assign(contact, { impact: into, x: hx, z: hz, nx, nz });
     const arm = nx * pz - nz * px;
     const push = ((1 + t.railBounce) * into) / (1 / t.mass + (arm * arm) / t.yawInertia);
     // Friction runs along the rail against the sliding direction.
@@ -87,6 +94,7 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
     const drag = -Math.sign(along) * Math.min(t.railFriction * push, stop);
     const jx = nx * push + ax * drag;
     const jz = nz * push + az * drag;
+    contact.rub += (Math.abs(drag) * Math.abs(along)) / t.mass;
     s.vx += jx / t.mass;
     s.vz += jz / t.mass;
     s.yawRate += (jx * pz - jz * px) / t.yawInertia;

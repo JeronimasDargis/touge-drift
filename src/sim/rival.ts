@@ -38,6 +38,7 @@ export class Rival extends Vehicle {
   }
 
   restart(): void {
+    this.damage.repair();
     this.placeAt(this.track.startS + 6, GRID);
     this.pilot.reset();
     this.gap = 6;
@@ -57,7 +58,7 @@ export class Rival extends Vehicle {
     if (this.s >= this.track.finishS) this.finished = true;
     if (!player.started) return { ...NO_INPUT, handbrake: true };
     this.started = true;
-    if (this.finished) return { ...NO_INPUT, brake: car.out.forward > 1 ? 0.7 : 0, handbrake: car.out.forward <= 1 };
+    if (this.finished || this.damage.wrecked) return { ...NO_INPUT, brake: car.out.forward > 1 ? (this.finished ? 0.7 : 0.25) : 0, handbrake: car.out.forward <= 1 };
 
     // Who leads changes hands only once a pass is clearly done.
     if (this.gap > 4) this.leading = true;

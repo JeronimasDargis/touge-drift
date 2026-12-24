@@ -62,6 +62,16 @@ export const TUNING_TABLE = {
   contactRub: [0.18, 0, 1, 0.01, 'Contact', 'Rub between cars'],
   contactTwist: [0.6, 0, 1, 0.01, 'Contact', 'How far a nudge turns a car'],
 
+  // Damage
+  damage: [1, 0, 3, 0.05, 'Damage', 'Overall damage (0 is off)'],
+  damageWreck: [20, 6, 40, 0.5, 'Damage', 'Speed into a rail that wrecks outright (m/s)'],
+  damageScrape: [1.4, 0, 8, 0.1, 'Damage', 'Wear from scraping'],
+  damageCars: [0.5, 0, 2, 0.05, 'Damage', 'Wear from hitting other cars'],
+  damageOthers: [0.35, 0, 2, 0.05, 'Damage', 'Wear on the others from their own mistakes'],
+  damagePower: [0.5, 0, 0.9, 0.01, 'Damage', 'Most engine power lost'],
+  damagePull: [2.4, 0, 8, 0.1, 'Damage', 'Most the steering pulls (°)'],
+  damageGrip: [0.14, 0, 0.5, 0.01, 'Damage', 'Most grip lost at a bent corner'],
+
   // Rival
   rivalGap: [9, 6, 40, 0.5, 'Rival', 'Gap the rival aims for (m)'],
   rivalBoost: [0.25, 0, 1, 0.01, 'Rival', 'Extra power when far behind'],

@@ -25,7 +25,7 @@ const MERGE = 0.45;
 /** Being near the player means nothing until this long after setting off, s. */
 const UP_TO_SPEED = 5;
 
-export type PatrolState = 'parked' | 'chasing' | 'stood down';
+export type PatrolState = 'parked' | 'chasing' | 'stood down' | 'knocked out';
 
 /** One patrol car, on the same physics and controls as everybody else. */
 export class Patrol extends Vehicle {
@@ -51,6 +51,7 @@ export class Patrol extends Vehicle {
 
   park(bay: LayBy): void {
     this.bay = bay;
+    this.damage.repair();
     this.state = 'parked';
     this.out = false;
     this.sprinting = false;
@@ -66,6 +67,7 @@ export class Patrol extends Vehicle {
     this.distance = Math.hypot(player.s - this.s, player.offset - this.offset);
     const hold: CarInput = { ...NO_INPUT, brake: car.out.forward > 0.6 ? 0.8 : 0, handbrake: car.out.forward <= 0.6 };
     if (this.state === 'parked') return hold;
+    if (this.state === 'knocked out') return { ...hold, brake: car.out.forward > 0.6 ? 0.3 : 0 };
     const ahead = player.s - this.s;
 
     if (!this.out) {
@@ -129,13 +131,19 @@ export class Patrol extends Vehicle {
     this.waited = 0;
   }
 
+  /** Too badly hurt to go on. */
+  knockOut(): void {
+    this.state = 'knocked out';
+    this.sprinting = false;
+  }
+
   standDown(): void {
     this.state = 'stood down';
     this.waited = 0;
   }
 }
 
-export type PoliceEvent = { kind: 'chase' } | { kind: 'escaped' } | { kind: 'busted' };
+export type PoliceEvent = { kind: 'chase' } | { kind: 'escaped' } | { kind: 'busted' } | { kind: 'knockout'; last: boolean };
 
 /**
  * Patrol cars in the lay-bys. A drift past one starts a chase. The bust meter
@@ -199,6 +207,13 @@ export class Police {
     this.sliding = run.score.drifting ? this.sliding + dt : 0;
     this.ahead = Infinity;
     for (const p of this.patrols) {
+      if (p.damage.wrecked && p.state !== 'knocked out') {
+        const chasing = p.state === 'chasing';
+        p.knockOut();
+        const last = !this.patrols.some((q) => q.state === 'chasing');
+        if (chasing && last) this.end();
+        if (chasing) return { kind: 'knockout', last };
+      }
       if (p.state !== 'parked') continue;
       const to = p.s - run.s;
       if (to > 0) this.ahead = Math.min(this.ahead, to);
@@ -233,6 +248,13 @@ export class Police {
       return { kind: 'escaped' };
     }
     return event;
+  }
+
+  /** The player has broken down: they pull up behind, and the siren stops. */
+  stop(): void {
+    this.state = 'quiet';
+    this.bust = 0;
+    this.away = 0;
   }
 
   /** Calls everybody off. */

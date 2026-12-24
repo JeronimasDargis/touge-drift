@@ -1,6 +1,7 @@
 import { combinedSlipForce, gripCurve, type TyreForce } from './tyre';
 import { COUPE } from '../cars/coupe';
 import type { Chassis } from '../cars/spec';
+import { NO_FAULTS, type Faults } from './damage';
 import type { Tuning } from './tuning';
 
 const G = 9.81;
@@ -118,6 +119,8 @@ export class Car {
   readonly tuning: Tuning;
   readonly chassis: Chassis;
   readonly state: CarState;
+  /** What damage takes away. Shared with whoever keeps the damage. */
+  faults: Readonly<Faults> = NO_FAULTS;
   readonly out: CarReadout = {
     forward: 0,
     lateral: 0,
@@ -174,8 +177,8 @@ export class Car {
     const loadFront = clamp((weight * t.cgToRear) / wheelbase - shift, weight * 0.08, weight * 0.92);
     const loadRear = weight - loadFront;
     const rollLoss = 1 - t.loadSensitivity * Math.min(1, (s.loadLat / G) ** 2);
-    const maxFront = loadFront * t.gripFront * rollLoss;
-    const maxRear = loadRear * t.gripRear * rollLoss;
+    const maxFront = loadFront * t.gripFront * rollLoss * this.faults.gripFront;
+    const maxRear = loadRear * t.gripRear * rollLoss * this.faults.gripRear;
 
     // Front axle: free-rolling, steered, braked. Cornering gets what braking leaves.
     const sd = Math.sin(s.steerAngle);
@@ -289,7 +292,7 @@ export class Car {
       // With less help, the driver needs more lock to catch the slide alone.
       if (s.steerInput * travel > 0) range += (lock - range) * sliding * (1 - t.counterSteerHelp);
     }
-    s.steerAngle = clamp(s.steerInput * range + help, -lock, lock);
+    s.steerAngle = clamp(s.steerInput * range + help + this.faults.pull, -lock, lock);
   }
 
   /**
@@ -335,15 +338,17 @@ export class Car {
     const ratio = (reverse ? -gears[0] : gears[s.gear - 1]) * t.finalDrive;
     const wheelRpm = Math.abs(s.wheelSpeed * ratio) * (30 / Math.PI);
     // The clutch slips at low speed, so the engine can sit above wheel speed.
-    const target = Math.max(wheelRpm, IDLE_RPM + throttle * 2600);
+    const { power } = this.faults;
+    const idle = power > 0 ? IDLE_RPM : 0;
+    const target = Math.max(wheelRpm, idle + throttle * 2600);
     const free = handbrake || s.shiftTimer > 0;
-    const rpmGoal = free ? Math.max(IDLE_RPM, IDLE_RPM + throttle * (t.redline - IDLE_RPM) * 0.9) : target;
+    const rpmGoal = power <= 0 ? 0 : free ? Math.max(IDLE_RPM, IDLE_RPM + throttle * (t.redline - IDLE_RPM) * 0.9) : target;
     s.rpm += (Math.min(rpmGoal, t.redline) - s.rpm) * (1 - Math.exp(-dt * (free ? 6 : 28)));
 
     let torque = 0;
     let inertia = 1.6;
     if (!free) {
-      const drive = throttle * t.engineTorque * torqueCurve(target, t.redline);
+      const drive = throttle * power * t.engineTorque * torqueCurve(target, t.redline);
       const overrun = (1 - throttle) * t.engineBraking * clamp((wheelRpm - IDLE_RPM) / 4000, 0, 1.3);
       torque = drive * ratio * 0.9 - overrun * Math.abs(ratio) * Math.sign(s.wheelSpeed);
       inertia += 0.09 * ratio * ratio;

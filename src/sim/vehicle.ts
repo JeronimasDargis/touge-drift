@@ -1,5 +1,6 @@
 import type { CarSpec } from '../cars/spec';
 import { Car, type CarInput, type Slope } from './car';
+import { Damage, type Blow } from './damage';
 import { collideWithRails, type RailContact } from './rails';
 import { LAY_BY_DEPTH, RAIL_OFFSET, type Track } from './track';
 import type { Tuning } from './tuning';
@@ -11,12 +12,13 @@ export interface Pose {
   yaw: number;
 }
 
-const NO_CONTACT: RailContact = { touching: false, impact: 0, x: 0, z: 0 };
+const NO_CONTACT: RailContact = { touching: false, impact: 0, x: 0, z: 0, nx: 0, nz: 0, rub: 0 };
 
 /** One car on the pass: the physics, the rails and where it is on the road. */
 export class Vehicle {
   readonly car: Car;
   readonly track: Track;
+  readonly damage = new Damage();
   s = 0;
   offset = 0;
   started = false;
@@ -29,6 +31,7 @@ export class Vehicle {
   constructor(track: Track, tuning: Tuning, spec: CarSpec) {
     this.track = track;
     this.car = new Car(tuning, undefined, spec.chassis);
+    this.car.faults = this.damage.faults;
   }
 
   /** Stands the car still on the road, pointing down the pass. */
@@ -65,6 +68,29 @@ export class Vehicle {
       return NO_CONTACT;
     }
     return contact;
+  }
+
+  /** A world point and push, as this car feels them. */
+  private blow(x: number, z: number, nx: number, nz: number): Blow {
+    const c = this.car.state;
+    const sin = Math.sin(c.yaw);
+    const cos = Math.cos(c.yaw);
+    const dx = x - c.x;
+    const dz = z - c.z;
+    return { x: dx * cos - dz * sin, z: dx * sin + dz * cos, nx: nx * cos - nz * sin, nz: nx * sin + nz * cos };
+  }
+
+  /** Takes the damage from a step against the rail. */
+  scuff(t: Tuning, c: RailContact, scale = 1): void {
+    if (!c.touching) return;
+    const at = this.blow(c.x, c.z, c.nx, c.nz);
+    this.damage.hit(t, at, c.impact, scale);
+    this.damage.scrape(t, at, c.rub, scale);
+  }
+
+  /** Struck by another car, with the push coming from (nx, nz). */
+  struck(t: Tuning, x: number, z: number, nx: number, nz: number, speed: number, limit = 1): void {
+    this.damage.hit(t, this.blow(x, z, nx, nz), speed, t.damageCars, limit);
   }
 
   private pose(): Pose {
