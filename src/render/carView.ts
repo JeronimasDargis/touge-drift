@@ -66,6 +66,19 @@ export class CarView {
     this.beams.visible = on;
   }
 
+  /**
+   * Hides the car while the camera is inside it, as when a patrol car sits on
+   * the player's bumper. It has to move a little further off to come back.
+   */
+  clear(camera: THREE.Vector3, pose: Pose): void {
+    const { halfLength, halfWidth } = this.spec.chassis;
+    const x = camera.x - pose.x;
+    const z = camera.z - pose.z;
+    const along = Math.abs(x * Math.sin(pose.yaw) + z * Math.cos(pose.yaw)) - halfLength;
+    const across = Math.abs(x * Math.cos(pose.yaw) - z * Math.sin(pose.yaw)) - halfWidth;
+    this.visible = Math.max(along, across) > (this.visible ? 0.35 : 0.7);
+  }
+
   place(dt: number, v: Vehicle, pose: Pose): void {
     const road = v.track.at(v.s);
     this.model.update(dt, v.car, pose.x, pose.y, pose.z, pose.yaw, road.tx * road.grade, road.tz * road.grade);

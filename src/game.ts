@@ -353,9 +353,11 @@ export class Game {
     const { run, tmp } = this;
     const pose = run.drawPose();
     const road = run.track.at(run.s);
+    this.me.visible = true;
     this.me.place(dt, run, pose);
     const { root } = this.me.model;
     if (this.waiting) this.chase.showcase(this.clock, run, pose);
+    else if (run.busted) this.chase.arrest(this.clock, run, pose);
     else this.chase.update(dt, run, pose);
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
@@ -382,6 +384,7 @@ export class Game {
         view.alarm = o.state === 'chasing';
         view.lit = o.state !== 'parked';
       }
+      view.clear(camera.position, p);
       view.place(dt, o, p);
       view.glare(camera.position, o, p);
       const away = view.model.root.position.distanceTo(root.position);
