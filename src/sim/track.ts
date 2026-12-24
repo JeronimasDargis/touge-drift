@@ -91,7 +91,7 @@ export interface TrackPoint {
   curvature: number;
   /** Rise per metre. Negative goes downhill. */
   grade: number;
-  /** Centre line to the edge of the tarmac, and to the guardrail, m. */
+  /** Centre line to the edge of the tarmac, and to the guardrail away from lay-bys, m. */
   halfWidth: number;
   railOffset: number;
 }
@@ -109,6 +109,23 @@ export interface Corner {
   end: number;
   curvature: number;
 }
+
+/** A pocket in the guardrail beside a bend, deep enough to park in. */
+export interface LayBy {
+  /** Middle of the pocket. */
+  s: number;
+  /** 1 on the left of the road, -1 on the right. */
+  side: number;
+  corner: Corner;
+}
+
+/** How much further out the rail stands in a lay-by, m. */
+export const LAY_BY_DEPTH = 2.7;
+/** Half the full-depth stretch, and the taper at each end, m. */
+const LAY_BY_HALF = 4.6;
+const LAY_BY_TAPER = 7;
+/** From the middle of a lay-by to the bend it watches, m. */
+const LAY_BY_SETBACK = LAY_BY_HALF + LAY_BY_TAPER + 3;
 
 /** Running average, which eases the road into and out of each bend. */
 function smooth(values: Float64Array, radius: number): Float64Array {
@@ -133,6 +150,9 @@ export class Track {
   readonly grade: Float64Array;
   /** Every bend in order, with where it starts and ends. */
   readonly corners: Corner[] = [];
+
+  /** Places to park, on the outside of the road just before a bend. */
+  readonly layBys: LayBy[] = [];
 
   /** Where the run starts, and where the clock stops. */
   readonly startS = 24;
@@ -175,6 +195,17 @@ export class Track {
       this.z[k] = this.z[k - 1] + Math.cos(mid) * DS;
       this.y[k] = this.y[k - 1] + ((this.grade[k - 1] + this.grade[k]) / 2) * DS;
     }
+
+    // Only where the road before the bend is straight for the whole pocket,
+    // and clear of the start.
+    let last = this.startS + 60;
+    for (const c of this.corners) {
+      const from = c.start - 2 * LAY_BY_SETBACK + 3;
+      if (from > last && Math.abs(c.curvature) > 0.015 && c.end < this.finishS) {
+        this.layBys.push({ s: c.start - LAY_BY_SETBACK, side: -Math.sign(c.curvature), corner: c });
+      }
+      last = c.end;
+    }
   }
 
   /** The road at a distance along the pass, m. This is the one place to ask. */
@@ -195,6 +226,17 @@ export class Track {
       halfWidth: ROAD_HALF,
       railOffset: RAIL_OFFSET,
     };
+  }
+
+  /** Centre line to the guardrail on one side, 1 for left and -1 for right. */
+  railAt(s: number, side: number): number {
+    for (const l of this.layBys) {
+      const from = Math.abs(s - l.s) - LAY_BY_HALF;
+      if (from >= LAY_BY_TAPER || l.side !== side) continue;
+      const t = Math.min(1, 1 - from / LAY_BY_TAPER);
+      return RAIL_OFFSET + LAY_BY_DEPTH * t * t * (3 - 2 * t);
+    }
+    return RAIL_OFFSET;
   }
 
   /**

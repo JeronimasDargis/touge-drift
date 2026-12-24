@@ -114,7 +114,7 @@ export function buildLamps(track: Track): { group: THREE.Group; lamps: Lamp[] } 
       g.translate(p.x + p.tz * o, p.y + y, p.z - p.tx * o);
       return g;
     };
-    const foot = side * (RAIL_OFFSET + 0.6);
+    const foot = side * (track.railAt(s, side) + 0.6);
     pole.push(place(new THREE.CylinderGeometry(0.07, 0.11, 6.6, 6), foot, 3));
     pole.push(place(new THREE.BoxGeometry(1.9, 0.09, 0.09), foot - side * 0.9, 6.3));
     pole.push(place(new THREE.BoxGeometry(0.75, 0.13, 0.3), foot - side * 1.95, 6.3));
@@ -207,19 +207,20 @@ export function buildSigns(track: Track): THREE.Group {
     const outer = -Math.sign(c.curvature);
     // Seen from the road, a left bend needs arrows pointing left.
     const left = c.curvature > 0;
-    const o = outer * (RAIL_OFFSET + 0.55);
-    for (let k = 0; k < 6; k++) {
+        for (let k = 0; k < 6; k++) {
       const s = c.start + 6 + ((c.end - c.start - 10) * k) / 5;
+      const o = outer * (track.railAt(s, outer) + 0.55);
       sign(s, o, 1.6, 0.72, 0.9, chevron, left, outer * 0.62);
       upright(s, o, 1.9);
     }
     const w = c.start - 58;
-    sign(w, RAIL_OFFSET + 0.7, 2.5, 1.35, 1.35, warning, !left);
-    upright(w, RAIL_OFFSET + 0.7, 2.6);
+    const beside = track.railAt(w, 1) + 0.7;
+    sign(w, beside, 2.5, 1.35, 1.35, warning, !left);
+    upright(w, beside, 2.6);
 
     const mid = (c.start + c.end) / 2 + 5;
     const p = track.at(mid);
-    const at = outer * (RAIL_OFFSET + 0.7);
+    const at = outer * (track.railAt(mid, outer) + 0.7);
     upright(mid, at, 3);
     const face = new THREE.Group();
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.5, 0.14, 16), orange);

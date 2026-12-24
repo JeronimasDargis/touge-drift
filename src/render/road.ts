@@ -112,13 +112,23 @@ export function buildRoad(track: Track): THREE.Group {
     toon({ map: asphalt() }),
   );
   const verge = toon({ color: 0x55584f });
-  add(ribbon(track, 0, end, 2, () => [[9.6, -1.6], [7.4, -0.12], [edge, -0.01]]), verge);
-  add(ribbon(track, 0, end, 2, () => [[-edge, -0.01], [-7.4, -0.12], [-9.6, -1.6]]), verge);
+  const out = (s: number, side: number): number => track.railAt(s, side) - RAIL_OFFSET;
+  add(ribbon(track, 0, end, 2, (s) => [[9.6 + out(s, 1), -1.6], [7.4 + out(s, 1), -0.12], [edge, -0.01]]), verge);
+  add(ribbon(track, 0, end, 2, (s) => [[-edge, -0.01], [-7.4 - out(s, -1), -0.12], [-9.6 - out(s, -1), -1.6]]), verge);
+
+  // Lay-bys: a patch of older tarmac out to the rail, with a painted bay.
+  const patch = toon({ color: 0x6d7080, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const bays: THREE.BufferGeometry[] = [];
+  for (const { s: mid, side } of track.layBys) {
+    const across = (a: number, b: number, y: number): Profile => (side > 0 ? [[b, y], [a, y]] : [[-a, y], [-b, y]]);
+    add(ribbon(track, mid - 12, mid + 12, 1, (s) => across(edge - 0.02, Math.max(edge, track.railAt(s, side) - 0.12), 0.008)), patch);
+    for (const s of [mid - 3.2, mid + 3.2]) bays.push(ribbon(track, s - 0.06, s + 0.06, 0.12, () => across(6.1, 8.2, 0.02)));
+  }
 
   // Markings: white edges, broken white centre, solid amber through bends.
   const strip = (from: number, to: number, at: number, width: number): THREE.BufferGeometry =>
     ribbon(track, from, to, 1.5, () => [[at + width / 2, 0.012], [at - width / 2, 0.012]]);
-  const white = [strip(0, end, ROAD_HALF - 0.15, 0.16), strip(0, end, 0.15 - ROAD_HALF, 0.16)];
+  const white = [...bays, strip(0, end, ROAD_HALF - 0.15, 0.16), strip(0, end, 0.15 - ROAD_HALF, 0.16)];
   const amber: THREE.BufferGeometry[] = [];
   let run = -1;
   for (let s = 0; s < end; s += 4) {
@@ -190,12 +200,15 @@ export function buildRoad(track: Track): THREE.Group {
 
 function buildRails(track: Track, group: THREE.Group): void {
   const steel = toon({ color: 0xd5dbe6, side: THREE.DoubleSide });
-  const o = RAIL_OFFSET;
   // Pressed W-shaped beam, bulging towards the road.
-  const beam: Profile = [[o + 0.06, 0.82], [o - 0.02, 0.76], [o + 0.05, 0.67], [o - 0.02, 0.58], [o + 0.06, 0.5]];
+  const beam: Profile = [[0.06, 0.82], [-0.02, 0.76], [0.05, 0.67], [-0.02, 0.58], [0.06, 0.5]];
   const flip: Profile = beam.map(([a, y]) => [-a, y] as [number, number]).reverse();
-  for (const p of [beam, flip]) {
-    const m = new THREE.Mesh(ribbon(track, 0, track.length, 2, () => p), steel);
+  for (const side of [1, -1]) {
+    const line = (s: number): Profile => {
+      const at = side * track.railAt(s, side);
+      return (side > 0 ? beam : flip).map(([a, y]) => [at + a, y] as [number, number]);
+    };
+    const m = new THREE.Mesh(ribbon(track, 0, track.length, 2, line), steel);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
@@ -207,6 +220,7 @@ function buildRails(track: Track, group: THREE.Group): void {
   for (let s = 1; s < track.length; s += 4) {
     const p = track.at(s);
     for (const side of [1, -1]) {
+      const o = track.railAt(s, side);
       const at = side * (o + 0.14);
       m.makeRotationY(Math.atan2(p.tx, p.tz));
       m.setPosition(p.x + p.tz * at, p.y + 0.4, p.z - p.tx * at);
@@ -248,7 +262,6 @@ export function buildWalls(track: Track, ground: Ground): THREE.Group {
   const group = new THREE.Group();
   const step = 3;
   const n = Math.floor(track.length / step) + 1;
-  const base = RAIL_OFFSET + 1.0;
   const rockTints = [0x6f6c78, 0x5c5b69, 0x7d7780];
   const rocks: THREE.BufferGeometry[] = [];
   const concrete: THREE.BufferGeometry[] = [];
@@ -278,14 +291,15 @@ export function buildWalls(track: Track, ground: Ground): THREE.Group {
       const rough = (at: number, row: number): number => (noise(at * 0.37 + side * 50, row * 3.1) - 0.5) * 2;
       const profile = (at: number): Profile => {
         const h = Math.max(top(at), 0.02);
+        const foot = track.railAt(at, side) + 1;
         const lean = built ? 0.16 : 0.24;
         const line: [number, number][] = [];
         for (let r = 0; r <= 4; r++) {
           const t = r / 4;
           const jut = built ? 0 : rough(at, r) * 0.95 * Math.min(1, h / 2);
-          line.push([side * (base + 0.2 + h * lean * t + jut), -0.5 + (h + 0.5) * t]);
+          line.push([side * (foot + 0.2 + h * lean * t + jut), -0.5 + (h + 0.5) * t]);
         }
-        line.push([side * (base + 9), Math.max(h, raw[clamp(Math.round(at / step), 0, n - 1)]) - 0.6]);
+        line.push([side * (foot + 9), Math.max(h, raw[clamp(Math.round(at / step), 0, n - 1)]) - 0.6]);
         return side > 0 ? line.reverse() : line;
       };
       const g = faceted(ribbon(track, s, Math.min(s + step, track.length), step, profile));

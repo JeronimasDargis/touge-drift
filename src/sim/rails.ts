@@ -1,5 +1,5 @@
 import type { Car } from './car';
-import { RAIL_OFFSET, type Track, type TrackPosition } from './track';
+import type { Track, TrackPosition } from './track';
 
 /** Clear road kept between the barriers across each end of the pass. */
 const END_GAP = 5;
@@ -44,7 +44,7 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
       const cz = f * cos - l * sin;
       const at: TrackPosition = track.locate(s.x + cx, s.z + cz, hint);
       const road = track.at(at.s);
-      const side = Math.abs(at.offset) - RAIL_OFFSET;
+      const side = Math.abs(at.offset) - track.railAt(at.s, Math.sign(at.offset));
       if (side > depth) {
         const inward = -Math.sign(at.offset);
         depth = side;

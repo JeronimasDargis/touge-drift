@@ -36,7 +36,8 @@ export class Hud {
       <div class="score"><small>Score</small><b data-id="total">0</b></div>
       <div class="run">
         <b data-id="time">0:00.00</b>
-        <div class="pass"><i data-id="progress"></i></div>
+        <div class="pass"><i data-id="progress"></i><u data-id="mark"></u></div>
+        <small data-id="rival"></small>
       </div>
       <div class="drift" data-id="drift">
         <span data-id="points">0</span><em data-id="multiplier">×1</em>
@@ -121,6 +122,16 @@ export class Hud {
     this.el.revs.classList.toggle('red', revs > 0.92);
     const done = (run.s - run.track.startS) / (run.track.finishS - run.track.startS);
     this.el.progress.style.transform = `scaleX(${Math.min(1, Math.max(0, done)).toFixed(4)})`;
+
+    const { rival } = run;
+    this.el.mark.hidden = !rival;
+    if (rival) {
+      const there = (rival.s - run.track.startS) / (run.track.finishS - run.track.startS);
+      this.el.mark.style.left = `${(Math.min(1, Math.max(0, there)) * 100).toFixed(2)}%`;
+      const gap = Math.round(rival.gap);
+      const where = Math.abs(gap) < 4 ? 'alongside' : `${Math.abs(gap)} m ${gap > 0 ? 'ahead' : 'behind'}`;
+      this.text('rival', rival.finished ? 'Rival is down' : `Rival ${where}`);
+    }
 
     const active = score.running > 4;
     this.el.drift.classList.toggle('on', active);

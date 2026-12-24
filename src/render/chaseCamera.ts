@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Run, Pose } from '../sim/run';
+import type { Run } from '../sim/run';
+import type { Pose } from '../sim/vehicle';
 import { RAIL_OFFSET } from '../sim/track';
 import { clamp } from './toon';
 

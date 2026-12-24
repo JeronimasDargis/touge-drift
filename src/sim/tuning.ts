@@ -57,6 +57,15 @@ export const TUNING_TABLE = {
   railFriction: [0.22, 0, 1, 0.01, 'Guardrail', 'Scrape'],
   railStraighten: [2.2, 0, 8, 0.1, 'Guardrail', 'Straighten along the rail'],
 
+  // Car to car
+  contactBounce: [0.12, 0, 0.6, 0.01, 'Contact', 'Bounce between cars'],
+  contactRub: [0.18, 0, 1, 0.01, 'Contact', 'Rub between cars'],
+  contactTwist: [0.6, 0, 1, 0.01, 'Contact', 'How far a nudge turns a car'],
+
+  // Rival
+  rivalGap: [9, 6, 40, 0.5, 'Rival', 'Gap the rival aims for (m)'],
+  rivalBoost: [0.25, 0, 1, 0.01, 'Rival', 'Extra power when far behind'],
+
   // Camera
   camDistance: [5.7, 3, 12, 0.1, 'Camera', 'Distance (m)'],
   camHeight: [2.05, 0.8, 6, 0.05, 'Camera', 'Height (m)'],

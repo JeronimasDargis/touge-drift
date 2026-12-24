@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAIL_OFFSET, type Track } from '../sim/track';
+import { DS, RAIL_OFFSET, type Track } from '../sim/track';
 import { clamp, faceted, noise, smoothstep, toon } from './toon';
 
 const CELL = 4;
@@ -59,6 +59,7 @@ export class Ground {
     let sumUp = 0;
     let near = Infinity;
     let nearY = 0;
+    let nearS = 0;
     const own = x * this.upX + z * this.upZ;
     for (let i = 0; i < t.count; i += 4) {
       const dx = x - t.x[i];
@@ -71,6 +72,7 @@ export class Ground {
       if (d2 < near) {
         near = d2;
         nearY = t.y[i];
+        nearS = i * DS;
       }
     }
     const road = Math.sqrt(near);
@@ -81,7 +83,9 @@ export class Ground {
       (noise(x * 0.07 + 40, z * 0.07) - 0.5) * 5 * smoothstep(9, 24, road);
     const y = sumY / sum + rise * 0.62 * away + bumps;
     if (bare) return { y, road };
-    const level = 1 - smoothstep(BENCH, BENCH + 8, road);
+    // Levelled further out beside a lay-by.
+    const bench = BENCH + Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - RAIL_OFFSET;
+    const level = 1 - smoothstep(bench, bench + 8, road);
     return { y: y + (nearY - 0.75 - y) * level, road };
   }
 

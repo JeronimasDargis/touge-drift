@@ -14,6 +14,12 @@ export const COUPE: CarSpec = {
     halfWidth: 0.83,
   },
   tuning: {},
+  // Found by searching for clean drifts from any gap, line or pace.
+  pilot: {
+    hairpinGrip: 4.86, sweeperGrip: 7.34, braking: 9.42, look: 0.516, entryLead: 0.647, exitLead: 0.0651,
+    driftFrom: 0.0363, pullHairpin: 0.434, pullSweeper: 0.185, wide: 2.72, angleBase: 13.4, angleBend: 159,
+    hold: 0.977, damp: 0.607, path: 3.04, liftOver: 4.25, steer: 1.43, settle: 0.163,
+  },
   body: {
     halfWidth: 0.8,
     frontAxle: 1.16,
@@ -80,6 +86,7 @@ export const COUPE: CarSpec = {
       { finish: 'indicator', size: [0.12, 0.13, 0.03], at: [0.63, 0.67, -2.055], mirror: true },
       { finish: 'tail', size: [0.36, 0.13, 0.03], at: [0.37, 0.67, -2.055], mirror: true },
     ],
+    lamps: { front: [0.5, 0.6, 2.1], rear: [0.4, 0.67, -2.12] },
     plate: { region: '峠 555', number: '20-26', at: [0, 0.45, -2.115] },
   },
 };

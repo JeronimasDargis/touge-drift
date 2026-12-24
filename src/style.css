@@ -24,7 +24,8 @@ body { margin: 0; overflow: hidden; }
 .run { right: 28px; top: 24px; width: 180px; text-align: right; }
 .run b { font-size: 24px; font-style: italic; }
 .pass, .revs { height: 7px; background: rgba(14, 17, 34, 0.72); transform: skewX(-18deg); overflow: hidden; }
-.pass { margin-top: 6px; }
+.pass { margin: 6px 0 5px; }
+.pass u { position: absolute; top: 0; width: 5px; height: 100%; margin-left: -2px; background: var(--amber); }
 .pass i, .revs i { display: block; height: 100%; background: var(--paper); transform-origin: left; transform: scaleX(0); }
 
 .drift { left: 50%; top: 11%; transform: translateX(-50%) rotate(-3deg) scale(0.9); opacity: 0; display: flex; align-items: baseline; gap: 12px; font-style: italic; font-weight: 900; }

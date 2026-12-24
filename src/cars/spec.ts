@@ -1,3 +1,4 @@
+import type { Gains } from '../sim/autopilot';
 import type { Tuning } from '../sim/tuning';
 
 /** A point on the side view: forward along the car, then up, m. */
@@ -48,6 +49,8 @@ export interface CarBody {
   /** Height of the coloured lower flank, and how far it runs each way. */
   flank: { top: number; front: number; rear: number } | null;
   parts: BodyPart[];
+  /** Headlamp and tail lamp on the left side: left of centre, up, forward. */
+  lamps: { front: [number, number, number]; rear: [number, number, number] };
   plate: { region: string; number: string; at: [number, number, number] };
 }
 
@@ -61,5 +64,7 @@ export interface CarSpec {
   name: string;
   chassis: Chassis;
   tuning: Partial<Tuning>;
+  /** Changes to the scripted driver's habits, for when it drives this car. */
+  pilot?: Partial<Gains>;
   body: CarBody;
 }

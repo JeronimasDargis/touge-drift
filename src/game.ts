@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
 import { COUPE } from './cars/coupe';
+import type { CarSpec } from './cars/spec';
 import { Input, type Command } from './input';
-import { CarModel } from './render/carModel';
+import { CarView, HALOS_PER_CAR, HEAD_COLOUR, type SharedEffects } from './render/carView';
 import { ChaseCamera } from './render/chaseCamera';
 import { Halos, SkidMarks, Smoke, Sparks, lightCone } from './render/effects';
 import { Ground } from './render/ground';
@@ -10,7 +11,7 @@ import { InkPass } from './render/post';
 import { buildLamps, buildSigns, buildTrees, type Lamp } from './render/props';
 import { buildRoad, buildWalls } from './render/road';
 import { buildSky } from './render/sky';
-import { clamp, smoothstep } from './render/toon';
+import { smoothstep } from './render/toon';
 import { Autopilot } from './sim/autopilot';
 import { Run } from './sim/run';
 import { FIXED_DT } from './sim/stepper';
@@ -22,8 +23,13 @@ import { TuningPanel, loadTuning } from './ui/panel';
 const BEST = 'touge-drift.best';
 const LAMP_LIGHTS = 3;
 const LAMP_COLOUR = new THREE.Color(0xffc27a);
-const HEAD_COLOUR = new THREE.Color(0xffeec4);
 const TAIL_COLOUR = new THREE.Color(0xff3524);
+
+/** The other driver's car, in its own colours. */
+const RIVAL: CarSpec = {
+  ...COUPE,
+  body: { ...COUPE.body, colours: { ...COUPE.body.colours, paint: 0x3f7fd0 }, plate: { ...COUPE.body.plate, number: '31-07' } },
+};
 
 export class Game {
   readonly run: Run;
@@ -38,7 +44,8 @@ export class Game {
   private readonly overlay = new THREE.Scene();
   private readonly ink = new InkPass();
   private readonly spec = COUPE;
-  private readonly model = new CarModel(this.spec);
+  private readonly me: CarView;
+  private readonly them: CarView[] = [];
   private readonly smoke: Smoke;
   private readonly sparks: Sparks;
   private readonly skids: SkidMarks;
@@ -47,7 +54,6 @@ export class Game {
   private readonly moon = new THREE.DirectionalLight(0x9db8ff, 1.35);
   private readonly heads = new THREE.SpotLight(HEAD_COLOUR, 190, 100, 0.56, 0.6, 1.15);
   private readonly tailLight = new THREE.PointLight(TAIL_COLOUR, 0, 9, 1.6);
-  private readonly beams = new THREE.Group();
   private readonly lamps: Lamp[];
   private readonly lampLights: THREE.SpotLight[] = [];
   private readonly sound = new Sound();
@@ -58,7 +64,6 @@ export class Game {
   private last = 0;
   private clock = 0;
   private flash = 0;
-  private smokeDebt = 0;
   private pixelRatio = Math.min(devicePixelRatio, 1.6);
   private slowFrames = 0;
   private panelTimer = 0;
@@ -73,7 +78,7 @@ export class Game {
 
     const tuning = loadTuning(defaultTuning(this.spec.tuning));
     const track = new Track();
-    this.run = new Run(track, tuning, this.spec);
+    this.run = new Run(track, tuning, this.spec, { rival: RIVAL });
     this.pilot = query.has('demo') ? new Autopilot() : null;
 
     const ground = new Ground(track);
@@ -88,12 +93,12 @@ export class Game {
       buildTrees(track, ground),
       buildSigns(track),
       lampPosts,
-      this.model.root,
     );
     this.setUpLights();
 
     const depth = this.ink.depth;
-    this.skids = new SkidMarks(this.scene);
+    const cars = 1 + this.run.others.length;
+    this.skids = new SkidMarks(this.scene, cars * 4);
     const lampHalos = new Halos(this.overlay, depth, lamps.length);
     lamps.forEach((l, i) => {
       lampHalos.set(i, l.position, 3.4, LAMP_COLOUR, 0.75);
@@ -102,16 +107,18 @@ export class Game {
       this.overlay.add(cone);
     });
     lampHalos.flush();
-    this.carHalos = new Halos(this.overlay, depth, 4);
-    for (const side of [1, -1]) {
-      const beam = lightCone(9, 0.09, 1.7, 0xffeec4, 0.11, depth);
-      beam.rotation.x = -Math.PI / 2;
-      beam.position.set(side * 0.5, 0.6, 2.1);
-      this.beams.add(beam);
-    }
-    this.overlay.add(this.beams);
+    this.carHalos = new Halos(this.overlay, depth, cars * HALOS_PER_CAR);
     this.smoke = new Smoke(this.overlay, depth);
     this.sparks = new Sparks(this.overlay, depth);
+    const fx: SharedEffects = { halos: this.carHalos, skids: this.skids, smoke: this.smoke };
+    const view = (spec: CarSpec, slot: number): CarView => {
+      const v = new CarView(spec, slot, fx, depth);
+      this.scene.add(v.model.root);
+      this.overlay.add(v.beams);
+      return v;
+    };
+    this.me = view(this.spec, 0);
+    if (this.run.rival) this.them.push(view(this.run.rival.spec, 1));
 
     this.hud = new Hud(hudRoot);
     this.panel = new TuningPanel(document.body, tuning, defaultTuning(this.spec.tuning));
@@ -245,7 +252,11 @@ export class Game {
         this.chase.kick(e.impact / 9);
         if (e.impact > 4) this.flash = 0.25;
         const c = run.car.state;
-        this.sparks.burst(run.contactX, this.model.root.position.y + 0.5, run.contactZ, c.vx, c.vz, Math.min(30, 6 + e.impact * 3));
+        this.sparks.burst(run.contactX, this.me.model.root.position.y + 0.5, run.contactZ, c.vx, c.vz, Math.min(30, 6 + e.impact * 3));
+      } else if (e.kind === 'bump') {
+        this.sound.hit(e.impact * 0.8);
+        this.chase.kick(e.impact / 12);
+        this.sparks.burst(e.x, this.me.model.root.position.y + 0.5, e.z, run.car.state.vx, run.car.state.vz, Math.min(16, 3 + e.impact * 3));
       } else if (e.kind === 'link') {
         hud.toast(`Linked ×${e.multiplier}`);
         this.sound.chime(e.multiplier - 1);
@@ -278,9 +289,8 @@ export class Game {
     const { run, tmp } = this;
     const pose = run.drawPose();
     const road = run.track.at(run.s);
-    this.model.update(dt, run.car, pose.x, pose.y, pose.z, pose.yaw, road.tx * road.grade, road.tz * road.grade);
-    const root = this.model.root;
-    root.updateMatrixWorld(true);
+    this.me.place(dt, run, pose);
+    const { root } = this.me.model;
     this.chase.update(dt, run, pose);
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
@@ -290,24 +300,18 @@ export class Game {
     this.moon.position.copy(this.moon.target.position).add(tmp.set(-46, 62, 58));
     this.moon.target.updateMatrixWorld();
 
-    const at = (x: number, y: number, z: number): THREE.Vector3 => root.localToWorld(tmp.set(x, y, z));
+    const at = (x: number, y: number, z: number): THREE.Vector3 => this.me.at(x, y, z);
     this.heads.position.copy(at(0, 0.95, 1.7));
     this.heads.target.position.copy(at(0, 0.1, 16));
     this.heads.target.updateMatrixWorld();
     const braking = run.car.out.braking;
     this.tailLight.position.copy(at(0, 0.5, -3.1));
     this.tailLight.intensity = braking ? 4.5 : 1.4;
-    this.beams.position.copy(root.position);
-    this.beams.quaternion.copy(root.quaternion);
-
-    // Lamps only glare at a camera they point towards.
-    const facing = (camera.position.x - pose.x) * Math.sin(pose.yaw) + (camera.position.z - pose.z) * Math.cos(pose.yaw);
-    const view = facing / Math.max(1, camera.position.distanceTo(root.position));
-    const front = smoothstep(0.25, 0.8, view);
-    const back = smoothstep(0.25, 0.8, -view);
-    [1, -1].forEach((side, i) => {
-      this.carHalos.set(i, at(side * 0.5, 0.6, 2.1), 1.15, HEAD_COLOUR, 0.5 * front);
-      this.carHalos.set(i + 2, at(side * 0.4, 0.67, -2.12), braking ? 1.6 : 0.8, TAIL_COLOUR, (braking ? 0.7 : 0.25) * back);
+    this.me.glare(camera.position, run, pose);
+    run.others.forEach((o, i) => {
+      const p = o.poseAt(run.stepper.alpha);
+      this.them[i].place(dt, o, p);
+      this.them[i].glare(camera.position, o, p);
     });
     this.carHalos.flush();
 
@@ -324,43 +328,9 @@ export class Game {
     });
   }
 
-  /** Smoke and rubber from whichever tyres are sliding. */
   private leaveMarks(dt: number): void {
-    const { run, tmp } = this;
-    const { out, state } = run.car;
-    const root = this.model.root;
-    const travel = clamp(out.speed / 9, 0, 1);
-    const rear = smoothstep(1.6, 6, out.slideRear) * Math.max(travel, clamp(out.wheelSpin / 12, 0, 1));
-    const front = smoothstep(2.6, 7, out.slideFront) * travel * 0.6;
-    const { track, frontAxle, rearAxle } = this.spec.body;
-    [0, 1, 2, 3].forEach((i) => {
-      const x = i % 2 ? -track : track;
-      const z = i < 2 ? rearAxle : frontAxle;
-      const p = root.localToWorld(tmp.set(x, 0.022, z));
-      this.skids.lay(i, p, (i < 2 ? rear : front) * 0.72);
-    });
-
-    this.smokeDebt += rear * dt * 74;
-    while (this.smokeDebt > 1) {
-      this.smokeDebt--;
-      const side = Math.random() < 0.5 ? 1 : -1;
-      const p = root.localToWorld(tmp.set(side * track, 0.16, rearAxle - 0.16));
-      // Spinning tyres throw smoke backwards; the rest hangs where it was made.
-      const back = -clamp(out.wheelSpin, 0, 12) * 0.22;
-      const sin = Math.sin(state.yaw);
-      const cos = Math.cos(state.yaw);
-      const wander = (): number => (Math.random() - 0.5) * 1.3;
-      this.smoke.emit(
-        p.x,
-        p.y,
-        p.z,
-        state.vx * 0.22 + sin * back + wander(),
-        0.35 + Math.random() * 0.7,
-        state.vz * 0.22 + cos * back + wander(),
-        rear,
-        out.braking ? 1 : 0.25,
-      );
-    }
+    this.me.leaveMarks(dt, this.run);
+    this.run.others.forEach((o, i) => this.them[i].leaveMarks(dt, o));
   }
 
   private report(dt: number): void {

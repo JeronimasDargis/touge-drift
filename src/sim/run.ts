@@ -1,45 +1,44 @@
 import { COUPE } from '../cars/coupe';
 import type { CarSpec } from '../cars/spec';
-import { Car, NO_INPUT, type CarInput, type Slope } from './car';
-import { collideWithRails } from './rails';
+import { NO_INPUT, type CarInput } from './car';
+import { collideCars } from './contact';
+import { GRID, Rival } from './rival';
 import { DriftScore, type ScoreEvent } from './score';
 import { FixedStepper } from './stepper';
-import { RAIL_OFFSET, type Track } from './track';
+import type { Track } from './track';
 import type { Tuning } from './tuning';
+import { Vehicle, type Pose } from './vehicle';
 
 /** A hit harder than this, m/s into the rail, loses the drift under way. */
 const HARD_HIT = 2.2;
 
-export type RunEvent = ScoreEvent | { kind: 'hit'; impact: number } | { kind: 'finish' };
+export type RunEvent =
+  | ScoreEvent
+  | { kind: 'hit'; impact: number }
+  | { kind: 'bump'; impact: number; x: number; z: number }
+  | { kind: 'finish' };
 
-export interface Pose {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
+export interface RunOptions {
+  /** The car the rival drives. Leave out to run alone. */
+  rival?: CarSpec;
 }
 
-/** One trip down the pass: car, road, rails, clock and score. No drawing. */
-export class Run {
-  readonly car: Car;
-  readonly track: Track;
+/** One trip down the pass: the player's car, everyone else, clock and score. */
+export class Run extends Vehicle {
   readonly stepper = new FixedStepper();
   readonly score = new DriftScore();
-  s = 0;
-  offset = 0;
+  readonly rival: Rival | null;
+  /** Every car except the player's. */
+  readonly others: Vehicle[] = [];
   time = 0;
-  started = false;
   finished = false;
-  touchingRail = false;
-  contactX = 0;
-  contactZ = 0;
   readonly events: RunEvent[] = [];
-  private slope: Slope = { x: 0, z: 0 };
-  private before: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
+  private bumpQuiet = 0;
 
-  constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE) {
-    this.track = track;
-    this.car = new Car(tuning, undefined, spec.chassis);
+  constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
+    super(track, tuning, spec);
+    this.rival = options.rival ? new Rival(track, options.rival) : null;
+    if (this.rival) this.others.push(this.rival);
     this.restart();
   }
 
@@ -50,22 +49,18 @@ export class Run {
     this.started = false;
     this.finished = false;
     this.events.length = 0;
-    this.placeAt(this.track.startS);
+    this.placeAt(this.track.startS, this.rival ? -GRID : 0);
+    this.rival?.restart();
   }
 
-  /** Back on the centre line, pointing down the pass. The clock keeps going. */
+  /** Back on the road, pointing down the pass. The clock keeps going. */
   recover(): void {
     this.score.lose('rail');
-    this.placeAt(Math.min(Math.max(this.s, this.track.startS), this.track.length - 12));
-  }
-
-  private placeAt(s: number): void {
-    const p = this.track.at(s);
-    this.car.reset(p.x, p.z, Math.atan2(p.tx, p.tz));
-    this.s = s;
-    this.offset = 0;
-    this.touchingRail = false;
-    this.before = this.pose();
+    const s = Math.min(Math.max(this.s, this.track.startS), this.track.length - 12);
+    // The centre line, unless somebody is standing on it.
+    const room = (offset: number): number =>
+      Math.min(3, ...this.others.map((o) => Math.hypot((o.s - s) / 2.4, o.offset - offset)));
+    this.placeAt(s, [0, 2.6, -2.6].reduce((best, o) => (room(o) > room(best) + 0.2 ? o : best)));
   }
 
   advance(frameTime: number, read: () => CarInput): void {
@@ -73,29 +68,25 @@ export class Run {
   }
 
   step(dt: number, input: CarInput): void {
-    this.before = this.pose();
     if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
-    const held = !this.started ? { ...NO_INPUT, brake: 0, handbrake: true } : null;
-    const over = this.finished ? { ...NO_INPUT, steer: input.steer, brake: this.car.out.forward > 1 ? 0.7 : 0, handbrake: this.car.out.forward <= 1 } : null;
+    const forward = this.car.out.forward;
+    if (!this.started) input = { ...NO_INPUT, handbrake: true };
+    else if (this.finished) {
+      input = { ...NO_INPUT, steer: input.steer, brake: forward > 1 ? 0.7 : 0, handbrake: forward <= 1 };
+    }
+    const rivalInput = this.rival?.think(dt, this, this.others, this.car.tuning);
 
-    this.car.step(dt, held ?? over ?? input, this.track.slopeAt(this.s, this.slope));
+    this.drive(dt, input);
+    if (this.rival && rivalInput) this.rival.drive(dt, rivalInput);
+
+    this.collide(dt);
+
+    for (const o of this.others) o.settle(dt);
     const wasTouching = this.touchingRail;
-    const contact = collideWithRails(this.car, this.track, this.s, dt);
-    this.touchingRail = contact.touching;
+    const contact = this.settle(dt);
     if (contact.touching) {
-      this.contactX = contact.x;
-      this.contactZ = contact.z;
       if (contact.impact > 0.8 && !wasTouching) this.events.push({ kind: 'hit', impact: contact.impact });
       if (contact.impact > HARD_HIT) this.push(this.score.lose('rail'));
-    }
-
-    const c = this.car.state;
-    const at = this.track.locate(c.x, c.z, this.s);
-    this.s = at.s;
-    this.offset = at.offset;
-    // Nothing should ever get here, but a broken state must not end the game.
-    if (!Number.isFinite(c.x + c.z + c.yaw + c.vx + c.vz) || Math.abs(this.offset) > RAIL_OFFSET + 3) {
-      this.placeAt(Number.isFinite(this.s) ? this.s : this.track.startS);
     }
 
     if (this.finished) return;
@@ -108,25 +99,25 @@ export class Run {
     }
   }
 
+  private collide(dt: number): void {
+    this.bumpQuiet = Math.max(0, this.bumpQuiet - dt);
+    const { others } = this;
+    for (let i = 0; i < others.length; i++) {
+      const hit = collideCars(this.car, others[i].car);
+      if (hit && hit.impact > 0.5 && this.bumpQuiet === 0) {
+        this.bumpQuiet = 0.25;
+        this.events.push({ kind: 'bump', ...hit });
+      }
+      for (let k = i + 1; k < others.length; k++) collideCars(others[i].car, others[k].car);
+    }
+  }
+
   private push(event: ScoreEvent | null): void {
     if (event) this.events.push(event);
   }
 
-  private pose(): Pose {
-    const c = this.car.state;
-    return { x: c.x, y: this.track.at(this.s).y, z: c.z, yaw: c.yaw };
-  }
-
-  /** Where to draw the car, blended between the last two steps. */
+  /** Where to draw the player's car, blended between the last two steps. */
   drawPose(): Pose {
-    const a = this.before;
-    const b = this.pose();
-    const t = this.stepper.alpha;
-    return {
-      x: a.x + (b.x - a.x) * t,
-      y: a.y + (b.y - a.y) * t,
-      z: a.z + (b.z - a.z) * t,
-      yaw: a.yaw + (b.yaw - a.yaw) * t,
-    };
+    return this.poseAt(this.stepper.alpha);
   }
 }

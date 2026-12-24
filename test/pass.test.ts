@@ -62,7 +62,7 @@ describe('guardrails', () => {
           for (let i = 0; i < 360; i++) {
             run.step(FIXED_DT, coast);
             hit ||= run.events.splice(0).some((e) => e.kind === 'hit');
-            expect(Math.abs(run.offset)).toBeLessThan(RAIL_OFFSET);
+            expect(Math.abs(run.offset)).toBeLessThan(track.railAt(run.s, Math.sign(run.offset)));
           }
           if (hit) expect(run.car.out.speed).toBeLessThan(speed);
         }

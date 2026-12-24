@@ -52,7 +52,8 @@ class Sprites {
   }
 }
 
-const SMOKE = 420;
+/** Enough for two cars smoking at once. */
+const SMOKE = 760;
 
 /** Tyre smoke as flat two-tone puffs that break up as they fade. */
 export class Smoke {
@@ -264,18 +265,21 @@ export function lightCone(length: number, near: number, far: number, color: numb
   );
 }
 
-const MARKS = 2600;
+const MARKS = 5200;
 
 /** Dark rubber laid on the road, kept in a ring so old marks fade out of use. */
 export class SkidMarks {
   private readonly position = new THREE.BufferAttribute(new Float32Array(MARKS * 12), 3);
   private readonly alpha = new THREE.BufferAttribute(new Float32Array(MARKS * 4), 1);
   private next = 0;
-  private readonly last: (THREE.Vector3 | null)[] = [null, null, null, null];
-  private readonly edge = [0, 1, 2, 3].map(() => [new THREE.Vector3(), new THREE.Vector3()]);
-  private readonly strength = [0, 0, 0, 0];
+  private readonly last: (THREE.Vector3 | null)[];
+  private readonly edge: [THREE.Vector3, THREE.Vector3][];
+  private readonly strength: number[];
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, wheels: number) {
+    this.last = Array(wheels).fill(null);
+    this.edge = Array.from({ length: wheels }, () => [new THREE.Vector3(), new THREE.Vector3()]);
+    this.strength = Array(wheels).fill(0);
     const g = new THREE.BufferGeometry();
     const index: number[] = [];
     for (let i = 0; i < MARKS; i++) {
