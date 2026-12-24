@@ -1,5 +1,5 @@
-import type { CarInput } from './car';
-import type { Run } from './run';
+import type { Car, CarInput } from './car';
+import type { Track } from './track';
 
 const DEG = Math.PI / 180;
 
@@ -11,26 +11,35 @@ function wrap(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
+/** Everything a driver can see: one car and where it is on the pass. */
+export interface DriverView {
+  car: Car;
+  track: Track;
+  s: number;
+  offset: number;
+  started: boolean;
+}
+
 /** Found by searching for clean, high-scoring runs with the default tuning. */
 export const GAINS = {
-  hairpinGrip: 4.05,
-  sweeperGrip: 11.2,
-  braking: 10.8,
-  look: 0.269,
-  entryLead: 0.583,
-  exitLead: 0.149,
-  driftFrom: 0.0213,
-  pullHairpin: 0.345,
-  pullSweeper: 0.0972,
-  wide: 2.77,
-  angleBase: 7.93,
-  angleBend: 600,
-  hold: 1.61,
-  damp: 0.285,
-  path: 4.78,
-  liftOver: 4.27,
-  steer: 2.99,
-  settle: 0.148,
+  hairpinGrip: 3.34,
+  sweeperGrip: 12.2,
+  braking: 10.4,
+  look: 0.385,
+  entryLead: 0.337,
+  exitLead: 0.0542,
+  driftFrom: 0.0176,
+  pullHairpin: 0.175,
+  pullSweeper: 0.227,
+  wide: 2.69,
+  angleBase: 8.96,
+  angleBend: 619,
+  hold: 2.24,
+  damp: 0.262,
+  path: 5.41,
+  liftOver: 2.26,
+  steer: 2.79,
+  settle: 0.126,
 };
 
 /**
@@ -48,7 +57,7 @@ export class Autopilot {
     this.gains = gains;
   }
 
-  read(run: Run, dt: number): CarInput {
+  read(run: DriverView, dt: number): CarInput {
     const { car, track, s } = run;
     const o = car.out;
     const c = car.state;

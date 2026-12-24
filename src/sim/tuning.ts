@@ -19,8 +19,8 @@ export const TUNING_TABLE = {
   loadLag: [0.11, 0.02, 0.4, 0.01, 'Chassis', 'Weight transfer lag (s)'],
 
   // Tyres
-  gripFront: [1.4, 0.6, 2, 0.01, 'Tyres', 'Front grip'],
-  gripRear: [1.5, 0.6, 2, 0.01, 'Tyres', 'Rear grip'],
+  gripFront: [1.47, 0.6, 2, 0.01, 'Tyres', 'Front grip'],
+  gripRear: [1.55, 0.6, 2, 0.01, 'Tyres', 'Rear grip'],
   peakSlipFront: [8.5, 3, 20, 0.25, 'Tyres', 'Front peak slip angle (°)'],
   peakSlipRear: [8, 3, 20, 0.25, 'Tyres', 'Rear peak slip angle (°)'],
   peakSlipRatio: [0.17, 0.05, 0.4, 0.01, 'Tyres', 'Rear peak slip ratio'],
@@ -28,7 +28,7 @@ export const TUNING_TABLE = {
   loadSensitivity: [0.12, 0, 0.4, 0.01, 'Tyres', 'Grip lost to body roll'],
 
   // Engine and gearbox
-  engineTorque: [275, 80, 500, 5, 'Engine', 'Peak torque (Nm)'],
+  engineTorque: [300, 80, 500, 5, 'Engine', 'Peak torque (Nm)'],
   engineBraking: [62, 0, 160, 2, 'Engine', 'Engine braking (Nm)'],
   finalDrive: [4.5, 3, 6, 0.05, 'Engine', 'Final drive ratio'],
   redline: [7800, 5000, 10000, 100, 'Engine', 'Rev limit (rpm)'],
@@ -43,9 +43,9 @@ export const TUNING_TABLE = {
   steerSlipRange: [10.5, 4, 25, 0.5, 'Steering', 'Steering past the corner line at speed (°)'],
   steerRateIn: [3.6, 1, 12, 0.1, 'Steering', 'Steering speed, turning in (1/s)'],
   steerRateOut: [6.5, 1, 20, 0.1, 'Steering', 'Steering speed, centring (1/s)'],
-  counterSteerHelp: [0.72, 0, 1, 0.01, 'Steering', 'Countersteer help'],
-  slideSteadiness: [2.1, 0, 8, 0.1, 'Steering', 'Slide steadiness'],
-  spinHelp: [0.6, 0, 10, 0.1, 'Steering', 'Spin help'],
+  counterSteerHelp: [0.8, 0, 1, 0.01, 'Steering', 'Countersteer help'],
+  slideSteadiness: [2.6, 0, 8, 0.1, 'Steering', 'Slide steadiness'],
+  spinHelp: [0.2, 0, 10, 0.1, 'Steering', 'Spin help'],
   spinHelpAngle: [44, 20, 90, 1, 'Steering', 'Spin help starts at (°)'],
 
   // Resistance
@@ -71,14 +71,9 @@ export type Tuning = Record<TuningKey, number>;
 
 export const TUNING_KEYS = Object.keys(TUNING_TABLE) as TuningKey[];
 
-export function defaultTuning(): Tuning {
+/** Fresh values from the table, with a car's own changes on top. */
+export function defaultTuning(changes: Partial<Tuning> = {}): Tuning {
   const t = {} as Tuning;
   for (const k of TUNING_KEYS) t[k] = TUNING_TABLE[k][0];
-  return t;
+  return Object.assign(t, changes);
 }
-
-/** Forward gears. Reverse uses the first gear ratio backwards. */
-export const GEAR_RATIOS = [3.5, 2.05, 1.42, 1.05, 0.84] as const;
-export const WHEEL_RADIUS = 0.3;
-export const CAR_HALF_LENGTH = 2.08;
-export const CAR_HALF_WIDTH = 0.83;

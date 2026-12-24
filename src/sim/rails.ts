@@ -1,5 +1,4 @@
 import type { Car } from './car';
-import { CAR_HALF_LENGTH, CAR_HALF_WIDTH } from './tuning';
 import { RAIL_OFFSET, type Track, type TrackPosition } from './track';
 
 /** Clear road kept between the barriers across each end of the pass. */
@@ -27,6 +26,7 @@ function wrap(a: number): number {
 export function collideWithRails(car: Car, track: Track, hint: number, dt: number): RailContact {
   const s = car.state;
   const t = car.tuning;
+  const { halfLength, halfWidth } = car.chassis;
   const contact: RailContact = { touching: false, impact: 0, x: 0, z: 0 };
 
   for (let pass = 0; pass < 3; pass++) {
@@ -38,8 +38,8 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
     const sin = Math.sin(s.yaw);
     const cos = Math.cos(s.yaw);
     for (let c = 0; c < 4; c++) {
-      const f = c < 2 ? CAR_HALF_LENGTH : -CAR_HALF_LENGTH;
-      const l = c % 2 === 0 ? CAR_HALF_WIDTH : -CAR_HALF_WIDTH;
+      const f = c < 2 ? halfLength : -halfLength;
+      const l = c % 2 === 0 ? halfWidth : -halfWidth;
       const cx = f * sin + l * cos;
       const cz = f * cos - l * sin;
       const at: TrackPosition = track.locate(s.x + cx, s.z + cz, hint);

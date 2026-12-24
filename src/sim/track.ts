@@ -87,8 +87,13 @@ export interface TrackPoint {
   /** Unit direction of travel. Left is (tz, -tx). */
   tx: number;
   tz: number;
+  /** Positive bends left, 1/m. */
   curvature: number;
+  /** Rise per metre. Negative goes downhill. */
   grade: number;
+  /** Centre line to the edge of the tarmac, and to the guardrail, m. */
+  halfWidth: number;
+  railOffset: number;
 }
 
 export interface TrackPosition {
@@ -126,6 +131,7 @@ export class Track {
   readonly heading: Float64Array;
   readonly curvature: Float64Array;
   readonly grade: Float64Array;
+  /** Every bend in order, with where it starts and ends. */
   readonly corners: Corner[] = [];
 
   /** Where the run starts, and where the clock stops. */
@@ -171,6 +177,7 @@ export class Track {
     }
   }
 
+  /** The road at a distance along the pass, m. This is the one place to ask. */
   at(s: number): TrackPoint {
     const f = Math.min(Math.max(s / DS, 0), this.count - 1.0001);
     const i = Math.floor(f);
@@ -185,6 +192,8 @@ export class Track {
       tz: Math.cos(h),
       curvature: mix(this.curvature),
       grade: mix(this.grade),
+      halfWidth: ROAD_HALF,
+      railOffset: RAIL_OFFSET,
     };
   }
 

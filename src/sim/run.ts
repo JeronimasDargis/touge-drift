@@ -1,3 +1,5 @@
+import { COUPE } from '../cars/coupe';
+import type { CarSpec } from '../cars/spec';
 import { Car, NO_INPUT, type CarInput, type Slope } from './car';
 import { collideWithRails } from './rails';
 import { DriftScore, type ScoreEvent } from './score';
@@ -35,9 +37,9 @@ export class Run {
   private slope: Slope = { x: 0, z: 0 };
   private before: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
 
-  constructor(track: Track, tuning: Tuning) {
+  constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE) {
     this.track = track;
-    this.car = new Car(tuning);
+    this.car = new Car(tuning, undefined, spec.chassis);
     this.restart();
   }
 

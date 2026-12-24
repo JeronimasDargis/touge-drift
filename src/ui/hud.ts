@@ -1,0 +1,134 @@
+import type { Run } from '../sim/run';
+
+const DEG = 180 / Math.PI;
+
+function time(t: number): string {
+  const m = Math.floor(t / 60);
+  return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`;
+}
+
+const number = new Intl.NumberFormat('en-GB');
+
+const KEYS: [string, string][] = [
+  ['W / ↑', 'Accelerate'],
+  ['S / ↓', 'Brake, then reverse'],
+  ['A D / ← →', 'Steer'],
+  ['Space', 'Handbrake'],
+  ['R', 'Back on the road (hold to restart)'],
+  ['P', 'Pause'],
+  ['T', 'Tuning panel'],
+  ['M', 'Sound on or off'],
+];
+
+export type Card = 'title' | 'paused' | 'finish' | null;
+
+/** Speed, drift angle, score and the cards shown over the game. */
+export class Hud {
+  private readonly el: Record<string, HTMLElement> = {};
+  private readonly root: HTMLElement;
+  private toastLeft = 0;
+  private card: Card = null;
+  private shown: Record<string, string> = {};
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    root.innerHTML = `
+      <div class="score"><small>Score</small><b data-id="total">0</b></div>
+      <div class="run">
+        <b data-id="time">0:00.00</b>
+        <div class="pass"><i data-id="progress"></i></div>
+      </div>
+      <div class="drift" data-id="drift">
+        <span data-id="points">0</span><em data-id="multiplier">×1</em>
+      </div>
+      <div class="toast" data-id="toast" role="status"></div>
+      <div class="angle">
+        <svg viewBox="-60 -56 120 64" aria-hidden="true">
+          <path d="M-46 0A46 46 0 0 1 46 0" class="dial" />
+          <path d="M-33.8 -31.2A46 46 0 0 1 -11.9 -44.4M11.9 -44.4A46 46 0 0 1 33.8 -31.2" class="sweet" />
+          <path d="M0 -52V-40" class="tick" />
+          <path d="M-3 0L0 -42L3 0Z" class="needle" data-id="needle" />
+        </svg>
+        <b data-id="angle">0°</b><small>Drift angle</small>
+      </div>
+      <div class="speed">
+        <div class="gear"><b data-id="gear">1</b><small>Gear</small></div>
+        <div class="kmh"><b data-id="kmh">0</b><small>km/h</small></div>
+        <div class="revs"><i data-id="revs"></i></div>
+      </div>
+      <div class="muted" data-id="muted" hidden>Sound off</div>
+      <div class="card" data-id="card" hidden></div>`;
+    root.querySelectorAll<HTMLElement>('[data-id]').forEach((e) => (this.el[e.dataset.id!] = e));
+  }
+
+  private text(id: string, value: string): void {
+    if (this.shown[id] === value) return;
+    this.shown[id] = value;
+    this.el[id].textContent = value;
+  }
+
+  toast(message: string, tone: 'good' | 'bad' = 'good'): void {
+    const t = this.el.toast;
+    t.textContent = message;
+    t.className = `toast ${tone}`;
+    void t.offsetWidth;
+    t.classList.add('show');
+    this.toastLeft = 1.5;
+  }
+
+  mute(off: boolean): void {
+    this.el.muted.hidden = !off;
+  }
+
+  show(card: Card, run: Run, bestRun = 0): void {
+    if (card === this.card) return;
+    this.card = card;
+    const e = this.el.card;
+    e.hidden = card === null;
+    this.root.classList.toggle('covered', card !== null);
+    if (card === null) return;
+    const keys = `<dl>${KEYS.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road.</p>`;
+    if (card === 'title') {
+      e.innerHTML = `<h1><span>峠</span>Touge Drift</h1>
+        <p class="lead">One coupe, one mountain pass, all downhill. Turn in, tug the handbrake, then hold the slide with the throttle and a little opposite lock.</p>
+        ${keys}<p class="go">Press W or ↑ to set off</p>`;
+    } else if (card === 'paused') {
+      e.innerHTML = `<h2>Paused</h2>${keys}<p class="go">Press P to carry on</p>`;
+    } else {
+      const best = run.score.total >= bestRun && run.score.total > 0;
+      e.innerHTML = `<h2>Bottom of the pass</h2>
+        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
+        <div><small>Best drift</small><b>${number.format(run.score.best)}</b></div>
+        <div><small>Time</small><b>${time(run.time)}</b></div></div>
+        <p class="lead">${best ? 'Your best score so far.' : `Your best score is ${number.format(bestRun)}.`}</p>
+        <p class="go">Press R to go again</p>`;
+    }
+  }
+
+  update(dt: number, run: Run): void {
+    const { out, state } = run.car;
+    const score = run.score;
+    this.text('total', number.format(score.total));
+    this.text('time', time(run.time));
+    this.text('kmh', String(Math.round(out.speed * 3.6)));
+    this.text('gear', state.gear < 0 ? 'R' : String(state.gear));
+    const angle = out.speed > 3 && out.forward > 0 ? out.drift * DEG : 0;
+    this.text('angle', `${Math.abs(Math.round(angle))}°`);
+    this.el.needle.style.transform = `rotate(${Math.max(-85, Math.min(85, -angle * 1.05)).toFixed(1)}deg)`;
+    const revs = Math.min(1, state.rpm / run.car.tuning.redline);
+    this.el.revs.style.transform = `scaleX(${revs.toFixed(3)})`;
+    this.el.revs.classList.toggle('red', revs > 0.92);
+    const done = (run.s - run.track.startS) / (run.track.finishS - run.track.startS);
+    this.el.progress.style.transform = `scaleX(${Math.min(1, Math.max(0, done)).toFixed(4)})`;
+
+    const active = score.running > 4;
+    this.el.drift.classList.toggle('on', active);
+    this.el.drift.classList.toggle('live', score.drifting);
+    if (active) {
+      this.text('points', number.format(Math.round(score.running * score.multiplier)));
+      this.text('multiplier', `×${score.multiplier}`);
+    }
+    if (this.toastLeft > 0 && (this.toastLeft -= dt) <= 0) this.el.toast.classList.remove('show');
+  }
+}

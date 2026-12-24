@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Car, NO_INPUT, newCarState, type CarInput } from '../src/sim/car';
 import { FIXED_DT, FixedStepper } from '../src/sim/stepper';
-import { WHEEL_RADIUS, defaultTuning, type Tuning } from '../src/sim/tuning';
+import { COUPE } from '../src/cars/coupe';
+import { defaultTuning, type Tuning } from '../src/sim/tuning';
 import { combinedSlipForce, gripCurve } from '../src/sim/tyre';
 
 const DEG = Math.PI / 180;
@@ -9,7 +10,7 @@ const DEG = Math.PI / 180;
 function rolling(speed: number, tuning: Partial<Tuning> = {}): Car {
   const car = new Car(
     { ...defaultTuning(), ...tuning },
-    { ...newCarState(), vz: speed, wheelSpeed: speed / WHEEL_RADIUS, gear: 2 },
+    { ...newCarState(), vz: speed, wheelSpeed: speed / COUPE.chassis.wheelRadius, gear: 2 },
   );
   car.readMotion();
   return car;
@@ -125,7 +126,7 @@ describe('drifting', () => {
   });
 
   it('holds a drift with countersteer and throttle, with all driving help off', () => {
-    const car = rolling(18, { counterSteerHelp: 0, slideSteadiness: 0, spinHelp: 0 });
+    const car = rolling(16, { counterSteerHelp: 0, slideSteadiness: 0, spinHelp: 0 });
     let last = 0;
     let low = Infinity;
     let high = -Infinity;
@@ -141,7 +142,7 @@ describe('drifting', () => {
         // Front wheels pointing right during a left-hand slide.
         if (c.state.steerAngle < 0) countered += FIXED_DT;
       }
-      return { steer: 0.04 * (42 - now) - 0.015 * opening - 0.3, throttle: 1 };
+      return { steer: 0.05 * (42 - now) - 0.015 * opening - 0.45, throttle: 1 };
     });
     expect(low).toBeGreaterThan(20);
     expect(high).toBeLessThan(50);
@@ -203,6 +204,19 @@ describe('robustness', () => {
       expect(car.out.speed).toBeLessThan(90);
       expect(Math.abs(car.state.yawRate)).toBeLessThan(15);
     }
+  });
+
+  it('keeps several cars fully independent', () => {
+    const plan = (t: number): Partial<CarInput> => ({ steer: 1, throttle: 0.8, handbrake: t > 0.3 && t < 0.6 });
+    const alone = rolling(17);
+    drive(alone, 3, plan);
+    const first = rolling(17);
+    const second = rolling(25, { mass: 1300 });
+    for (let i = 0; i < 3 / FIXED_DT; i++) {
+      first.step(FIXED_DT, { ...NO_INPUT, ...plan(i * FIXED_DT) });
+      second.step(FIXED_DT, { ...NO_INPUT, steer: -1, brake: 0.4 });
+    }
+    expect(first.state).toEqual(alone.state);
   });
 
   it('gives the same drive at any frame rate', () => {

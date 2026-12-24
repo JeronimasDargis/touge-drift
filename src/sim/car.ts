@@ -1,5 +1,7 @@
 import { combinedSlipForce, gripCurve, type TyreForce } from './tyre';
-import { GEAR_RATIOS, WHEEL_RADIUS, type Tuning } from './tuning';
+import { COUPE } from '../cars/coupe';
+import type { Chassis } from '../cars/spec';
+import type { Tuning } from './tuning';
 
 const G = 9.81;
 const DEG = Math.PI / 180;
@@ -109,10 +111,12 @@ function torqueCurve(rpm: number, redline: number): number {
 
 /**
  * A rear-wheel-drive car seen from above, with one tyre per axle.
- * Everything is in SI units and advanced in fixed steps.
+ * Everything is in SI units and advanced in fixed steps. Each instance is
+ * self-contained, so any number can run at once, each with its own driver.
  */
 export class Car {
   readonly tuning: Tuning;
+  readonly chassis: Chassis;
   readonly state: CarState;
   readonly out: CarReadout = {
     forward: 0,
@@ -133,8 +137,9 @@ export class Car {
   };
   private rear: TyreForce = { long: 0, lat: 0 };
 
-  constructor(tuning: Tuning, state: CarState = newCarState()) {
+  constructor(tuning: Tuning, state: CarState = newCarState(), chassis: Chassis = COUPE.chassis) {
     this.tuning = tuning;
+    this.chassis = chassis;
     this.state = state;
   }
 
@@ -189,7 +194,7 @@ export class Car {
     // wheel spends the grip that would otherwise hold the back in line.
     const rearLat = vl - s.yawRate * t.cgToRear;
     const rollSpeed = Math.max(Math.abs(vf), SLOW);
-    const slipLong = (s.wheelSpeed * WHEEL_RADIUS - vf) / rollSpeed;
+    const slipLong = (s.wheelSpeed * this.chassis.wheelRadius - vf) / rollSpeed;
     const slipLat = -rearLat / rollSpeed;
     const slideRear = combinedSlipForce(
       slipLong / t.peakSlipRatio,
@@ -252,7 +257,7 @@ export class Car {
     o.lateral = s.vx * cos - s.vz * sin;
     o.speed = Math.hypot(s.vx, s.vz);
     o.drift = o.speed > 1.5 ? Math.atan2(o.lateral, o.forward) : 0;
-    o.wheelSpin = s.wheelSpeed * WHEEL_RADIUS - o.forward;
+    o.wheelSpin = s.wheelSpeed * this.chassis.wheelRadius - o.forward;
   }
 
   /**
@@ -323,10 +328,11 @@ export class Car {
   ): void {
     const t = this.tuning;
     const s = this.state;
+    const { gears, wheelRadius } = this.chassis;
     this.pickGear(dt, vf);
 
     const reverse = s.gear < 0;
-    const ratio = (reverse ? -GEAR_RATIOS[0] : GEAR_RATIOS[s.gear - 1]) * t.finalDrive;
+    const ratio = (reverse ? -gears[0] : gears[s.gear - 1]) * t.finalDrive;
     const wheelRpm = Math.abs(s.wheelSpeed * ratio) * (30 / Math.PI);
     // The clutch slips at low speed, so the engine can sit above wheel speed.
     const target = Math.max(wheelRpm, IDLE_RPM + throttle * 2600);
@@ -349,12 +355,12 @@ export class Car {
       Math.abs(slipLong) > 1e-5
         ? Math.abs(this.rear.long / slipLong) / rollSpeed
         : (maxRear * 2) / (t.peakSlipRatio * rollSpeed);
-    const effective = inertia + dt * WHEEL_RADIUS * WHEEL_RADIUS * stiffness;
-    s.wheelSpeed += (dt * (torque - this.rear.long * WHEEL_RADIUS)) / effective;
+    const effective = inertia + dt * wheelRadius * wheelRadius * stiffness;
+    s.wheelSpeed += (dt * (torque - this.rear.long * wheelRadius)) / effective;
 
     const foot = Math.min(
-      brake * t.brakeForce * (1 - t.brakeBias) * WHEEL_RADIUS,
-      maxRear * 0.8 * WHEEL_RADIUS,
+      brake * t.brakeForce * (1 - t.brakeBias) * wheelRadius,
+      maxRear * 0.8 * wheelRadius,
     );
     const stop = ((foot + (handbrake ? t.handbrakeTorque : 0)) * dt) / effective;
     s.wheelSpeed -= clamp(s.wheelSpeed, -stop, stop);
@@ -363,15 +369,16 @@ export class Car {
   private pickGear(dt: number, vf: number): void {
     const s = this.state;
     const t = this.tuning;
+    const { gears, wheelRadius } = this.chassis;
     s.shiftTimer = Math.max(0, s.shiftTimer - dt);
     if (s.gear < 0 || s.shiftTimer > 0) return;
     // Road speed decides, not wheel speed, so wheelspin does not cause upshifts,
     // and the box holds its gear while the car is sideways.
     const toRpm = (gear: number): number =>
-      ((Math.abs(vf) / WHEEL_RADIUS) * GEAR_RATIOS[gear - 1] * t.finalDrive * 30) / Math.PI;
+      ((Math.abs(vf) / wheelRadius) * gears[gear - 1] * t.finalDrive * 30) / Math.PI;
     const sideways = Math.abs(this.out.drift) > 14 * DEG && this.out.speed > 5;
     const up = sideways ? 0.97 : 0.9;
-    if (s.gear < GEAR_RATIOS.length && toRpm(s.gear) > t.redline * up) {
+    if (s.gear < gears.length && toRpm(s.gear) > t.redline * up) {
       s.gear++;
       s.shiftTimer = 0.14;
     } else if (s.gear > 1 && toRpm(s.gear - 1) < t.redline * (sideways ? 0.66 : 0.72)) {
