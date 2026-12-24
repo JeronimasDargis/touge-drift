@@ -68,15 +68,20 @@ export const TUNING_TABLE = {
 
   // Police
   policeRange: [30, 5, 80, 1, 'Police', 'Notices a drift within (m)'],
-  policePace: [0.93, 0.6, 1.5, 0.01, 'Police', 'Cornering pace'],
-  policePush: [0.1, 0, 0.5, 0.01, 'Police', 'Extra pace when left behind'],
+  policePace: [0.75, 0.6, 1.5, 0.01, 'Police', 'Cornering pace'],
+  policePush: [0.06, 0, 0.5, 0.01, 'Police', 'Extra pace when left behind'],
+  policeSprint: [1, 0.6, 1.2, 0.01, 'Police', 'Cornering pace in the opening sprint'],
+  policeSprintTime: [14, 0, 40, 0.5, 'Police', 'Longest opening sprint (s)'],
+  policeSprintGap: [26, 5, 80, 1, 'Police', 'Sprint ends within (m)'],
   policePower: [1, 0.5, 1.6, 0.01, 'Police', 'Engine power'],
-  bustDistance: [10, 5, 30, 0.5, 'Police', 'Close enough to bust (m)'],
-  bustTime: [6.5, 1, 20, 0.25, 'Police', 'Time close to be busted (s)'],
-  bustDrain: [5, 1, 30, 0.5, 'Police', 'Time clear to empty the meter (s)'],
+  policeBoost: [0.35, 0, 1, 0.01, 'Police', 'Extra power in the sprint'],
+  policeReact: [0.2, 0, 3, 0.05, 'Police', 'Time to react to a drift (s)'],
+  bustDistance: [15, 5, 30, 0.5, 'Police', 'Close enough to bust (m)'],
+  bustTime: [4, 1, 20, 0.25, 'Police', 'Time close to be busted (s)'],
+  bustDrain: [12, 1, 40, 0.5, 'Police', 'Time clear to empty the meter (s)'],
   bustGrace: [3, 0, 10, 0.25, 'Police', 'Head start (s)'],
-  escapeDistance: [40, 15, 150, 1, 'Police', 'Far enough to lose them (m)'],
-  escapeTime: [4, 1, 20, 0.25, 'Police', 'Time that far to get away (s)'],
+  escapeDistance: [50, 15, 150, 1, 'Police', 'Far enough to lose them (m)'],
+  escapeTime: [6, 1, 30, 0.25, 'Police', 'Time that far to get away (s)'],
 
   // Camera
   camDistance: [5.7, 3, 12, 0.1, 'Camera', 'Distance (m)'],

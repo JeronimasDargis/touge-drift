@@ -143,6 +143,11 @@ describe('a chase', () => {
 
   it('is lost by staying far enough ahead for long enough', () => {
     const { run, hold } = chased();
+    const p = run.police!.patrols[0];
+    // Not while the patrol car is still making up its standing start.
+    p.sprinting = true;
+    expect(hold(t.escapeDistance + 10, t.escapeTime * 2)).toEqual([]);
+    p.sprinting = false;
     expect(hold(t.escapeDistance + 10, t.escapeTime * 0.5)).toEqual([]);
     expect(hold(t.escapeDistance + 10, 12)).toEqual(['escaped']);
     expect(run.police!.state).toBe('quiet');
@@ -171,16 +176,53 @@ describe('a chase', () => {
     expect(run.car.out.speed).toBe(0);
   });
 
-  it('can be won by driving well', () => {
-    const run = start();
+  it('drains the meter more slowly than it fills', () => {
+    expect(t.bustDrain).toBeGreaterThan(t.bustTime * 2);
+  });
+
+  /** One run, with a mistake every so many seconds. */
+  const drive = (seed: number, every: number): { run: Run; escapes: number[] } => {
+    const run = start(seed);
+    const roll = dice(seed * 31);
     const pilot = new Autopilot(COUPE.pilot);
-    const kinds: string[] = [];
+    const escapes: number[] = [];
+    let next = every * (0.5 + roll());
+    let slip = 0;
+    let kind = 0;
+    let from = 0;
     while (!run.over && run.time < 200) {
-      run.step(FIXED_DT, pilot.read(run, FIXED_DT));
-      kinds.push(...run.events.splice(0).map((e) => e.kind));
+      let input = pilot.read(run, FIXED_DT);
+      next -= FIXED_DT;
+      if (next < 0) {
+        next = every * (0.5 + roll());
+        slip = 0.8;
+        kind = roll();
+      }
+      if (slip > 0) {
+        slip -= FIXED_DT;
+        // Brakes for nothing, or hangs on to the handbrake.
+        input = kind < 0.5 ? { ...input, throttle: 0, brake: 0.7 } : { ...input, throttle: 0, handbrake: true };
+      }
+      run.step(FIXED_DT, input);
+      for (const e of run.events.splice(0)) {
+        if (e.kind === 'chase') from = run.s;
+        if (e.kind === 'escaped') escapes.push(track.corners.filter((c) => c.end > from && c.start < run.s).length);
+      }
     }
-    expect(run.finished).toBe(true);
-    expect(kinds).toContain('chase');
-    expect(kinds).toContain('escaped');
+    return { run, escapes };
+  };
+  const seeds = [3, 11, 29, 47, 71, 101];
+
+  it('catches a sloppy driver', () => {
+    const busted = seeds.filter((seed) => drive(seed, 7).run.busted).length;
+    expect(busted).toBeGreaterThanOrEqual(5);
+  });
+
+  it('can be escaped by a clean driver, over several corners', () => {
+    const runs = seeds.map((seed) => drive(seed, Infinity));
+    expect(runs.every(({ run }) => run.finished)).toBe(true);
+    const escapes = runs.flatMap((r) => r.escapes);
+    expect(escapes.length).toBeGreaterThanOrEqual(4);
+    expect(Math.min(...escapes)).toBeGreaterThanOrEqual(3);
   });
 });

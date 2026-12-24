@@ -16,19 +16,21 @@ export const PATROL: CarSpec = {
     halfLength: 2.25,
     halfWidth: 0.86,
   },
-  // Heavier and planted: quick in a line, but it does not like to slide.
+  // Heavier and planted: strong off the mark, and braked mostly at the front so
+  // it stays in line on the way into a bend.
   tuning: {
     mass: 1320,
     yawInertia: 2150,
     cgToFront: 1.28,
     cgToRear: 1.32,
-    engineTorque: 360,
-    gripFront: 1.46,
-    gripRear: 1.72,
+    engineTorque: 430,
+    gripFront: 1.52,
+    gripRear: 1.78,
     brakeForce: 15000,
+    brakeBias: 0.8,
   },
   // Grips round everything.
-  pilot: { hairpinGrip: 7.6, sweeperGrip: 9.5, braking: 7, look: 0.36, driftFrom: 99, steer: 3.2, settle: 0.09 },
+  pilot: { hairpinGrip: 11, sweeperGrip: 12, braking: 9, look: 0.45, driftFrom: 99, steer: 3.2, settle: 0.2 },
   body: {
     halfWidth: 0.84,
     frontAxle: 1.28,

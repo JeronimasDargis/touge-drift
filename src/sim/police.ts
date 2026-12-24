@@ -19,8 +19,11 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** Shortest chase, before being far ahead starts to count, s. */
-const PURSUIT = 7;
+/** How long a parked car takes to reach the road, s. */
+const MERGE = 0.45;
+
+/** Being near the player means nothing until this long after setting off, s. */
+const UP_TO_SPEED = 5;
 
 export type PatrolState = 'parked' | 'chasing' | 'stood down';
 
@@ -32,6 +35,9 @@ export class Patrol extends Vehicle {
   bay: LayBy;
   private readonly pilot: Autopilot;
   private readonly torque: number;
+  /** Still making up the ground lost to a standing start. */
+  sprinting = false;
+  private ran = 0;
   private out = false;
   private waited = 0;
   private stuck = 0;
@@ -47,6 +53,7 @@ export class Patrol extends Vehicle {
     this.bay = bay;
     this.state = 'parked';
     this.out = false;
+    this.sprinting = false;
     this.waited = 0;
     this.stuck = 0;
     this.pilot.reset();
@@ -62,16 +69,27 @@ export class Patrol extends Vehicle {
     const ahead = player.s - this.s;
 
     if (!this.out) {
-      // Pull out behind the player, never into somebody.
+      // Pull out right on the player's tail, moving off as they draw level. The
+      // way must be clear of anybody else about to come past.
       this.waited += dt;
-      const clear = [player, ...others].every((o) => o === this || o.s - this.s > 4 || o.s - this.s < -22);
-      this.out = this.waited > 0.4 && ((ahead > 4 && clear) || this.waited > PATIENCE);
+      const level = ahead > -player.car.out.speed * MERGE;
+      const clear = others.every((o) => {
+        const to = o.s - this.s;
+        return o === this || to > 0 || to < -Math.max(5, o.car.out.speed * 0.6);
+      });
+      this.out = this.waited > tuning.policeReact && ((level && clear) || this.waited > PATIENCE);
       if (!this.out) return hold;
     }
 
     const theirs = player.car.out.speed;
-    pilot.pace = tuning.policePace + clamp((ahead - 20) / 60, 0, 1) * tuning.policePush;
-    car.tuning.engineTorque = this.torque * tuning.policePower;
+    // Flat out until it is on the player's tail, then a pace it can hold. Only
+    // the driving and a little engine power change. Never the grip.
+    this.ran += dt;
+    const caught = this.distance < tuning.policeSprintGap && this.ran > UP_TO_SPEED;
+    if (caught || this.ran > tuning.policeSprintTime) this.sprinting = false;
+    const behind = clamp((ahead - 12) / 35, 0, 1);
+    pilot.pace = this.sprinting ? tuning.policeSprint : tuning.policePace + behind * tuning.policePush;
+    car.tuning.engineTorque = this.torque * (this.sprinting ? 1 + tuning.policeBoost * behind : tuning.policePower);
     if (this.state === 'stood down') {
       pilot.cap = 7;
       pilot.line = this.bay.side * 2.8;
@@ -106,6 +124,8 @@ export class Patrol extends Vehicle {
 
   chase(): void {
     this.state = 'chasing';
+    this.sprinting = true;
+    this.ran = 0;
     this.waited = 0;
   }
 
@@ -200,8 +220,9 @@ export class Police {
     // The first moments are theirs: nobody is caught by a car still pulling out.
     const close = this.distance < t.bustDistance && this.since > t.bustGrace;
     this.bust = clamp(this.bust + (close ? dt / t.bustTime : -dt / t.bustDrain), 0, 1);
-    // And nobody has got away until the patrol car has had time to give chase.
-    this.away = this.distance > t.escapeDistance && this.since > PURSUIT ? Math.min(1, this.away + dt / t.escapeTime) : Math.max(0, this.away - dt / 2);
+    // Distance only counts once the opening sprint is over.
+    const sprint = this.patrols.some((p) => p.state === 'chasing' && p.sprinting);
+    this.away = this.distance > t.escapeDistance && !sprint ? Math.min(1, this.away + dt / t.escapeTime) : Math.max(0, this.away - dt / 2);
 
     if (this.bust >= 1) {
       this.state = 'busted';
