@@ -289,7 +289,7 @@ export function buildWalls(track: Track, ground: Ground): THREE.Group {
         return side > 0 ? line.reverse() : line;
       };
       const g = faceted(ribbon(track, s, Math.min(s + step, track.length), step, profile));
-      if (built) concrete.push(tinted(g, 0x8b909c));
+      if (built) concrete.push(tinted(g, i % 2 ? 0x8b909c : 0x7c8290));
       else rocks.push(tinted(g, rockTints[Math.floor(noise(s * 0.4, side) * 2.99)]));
     }
   }

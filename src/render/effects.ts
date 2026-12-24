@@ -86,7 +86,7 @@ export class Smoke {
         // A scalloped edge between light and shade, calm in the middle of the puff.
         float light = step(0.0, 0.18 - p.y * 0.85 - p.x * 0.45 + 0.13 * length(p) * sin(a * 5.0 + seed * 6.3));
         vec3 c = mix(shade, lit, light);
-        c = mix(c, vec3(1.0, 0.36, 0.26), vLook.z * 0.45);
+        c = mix(c, vec3(1.0, 0.36, 0.26), vLook.z * 0.2);
         gl_FragColor = vec4(c, soft * min(fade * 1.6, 1.0) * vLook.w);
       }`,
       false,

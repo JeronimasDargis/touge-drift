@@ -36,7 +36,7 @@ export const TUNING_TABLE = {
   // Brakes
   brakeForce: [11500, 3000, 20000, 250, 'Brakes', 'Brake force (N)'],
   brakeBias: [0.64, 0.4, 0.9, 0.01, 'Brakes', 'Brake share at the front'],
-  handbrakeTorque: [3600, 500, 6000, 100, 'Brakes', 'Handbrake torque (Nm)'],
+  handbrakeTorque: [1400, 300, 5000, 50, 'Brakes', 'Handbrake torque (Nm)'],
 
   // Steering and help
   steerLock: [42, 20, 60, 1, 'Steering', 'Full steering lock (°)'],

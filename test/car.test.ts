@@ -100,6 +100,23 @@ describe('drifting', () => {
     expect(angle(pull)).toBeGreaterThan(25);
   });
 
+  it('slides further the longer the handbrake is held', () => {
+    const peak = (hold: number): number => {
+      const car = rolling(19);
+      let most = 0;
+      drive(car, 2.5, (t, c) => {
+        most = Math.max(most, angle(c));
+        const pulling = t > 0.2 && t < 0.2 + hold;
+        return { steer: t < 0.2 + hold ? 1 : 0, handbrake: pulling, throttle: t > 0.2 + hold ? 1 : 0 };
+      });
+      return most;
+    };
+    expect(peak(0.15)).toBeLessThan(30);
+    expect(peak(0.4)).toBeGreaterThan(peak(0.15) + 10);
+    expect(peak(0.6)).toBeGreaterThan(peak(0.4));
+    expect(peak(0.6)).toBeLessThan(65);
+  });
+
   it('starts a slide with power alone', () => {
     const car = rolling(13);
     drive(car, 2, (t) => ({ steer: 1, throttle: t > 0.4 ? 1 : 0.2 }));
@@ -135,7 +152,7 @@ describe('drifting', () => {
       const now = angle(c);
       const opening = (now - last) / FIXED_DT;
       last = now;
-      if (t < 0.35) return { steer: 1, handbrake: t > 0.25 };
+      if (t < 0.4) return { steer: 1, handbrake: t > 0.25 };
       if (t > 3) {
         low = Math.min(low, now);
         high = Math.max(high, now);
@@ -176,7 +193,7 @@ describe('drifting', () => {
     let peak = 0;
     drive(car, 4, (t, c) => {
       if (c.out.speed > 2) peak = Math.max(peak, Math.abs(angle(c)));
-      return { steer: 1, handbrake: t > 0.2 && t < 1.4, throttle: t > 1.4 ? 1 : 0 };
+      return { steer: 1, handbrake: t > 0.2 && t < 1.8, throttle: t > 1.8 ? 1 : 0 };
     });
     expect(peak).toBeGreaterThan(90);
   });

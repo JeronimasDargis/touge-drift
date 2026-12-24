@@ -59,7 +59,7 @@ export class Game {
   private clock = 0;
   private flash = 0;
   private smokeDebt = 0;
-  private pixelRatio = Math.min(devicePixelRatio, 2);
+  private pixelRatio = Math.min(devicePixelRatio, 1.6);
   private slowFrames = 0;
   private panelTimer = 0;
   private readonly tmp = new THREE.Vector3();
@@ -296,7 +296,7 @@ export class Game {
     this.heads.target.updateMatrixWorld();
     const braking = run.car.out.braking;
     this.tailLight.position.copy(at(0, 0.5, -3.1));
-    this.tailLight.intensity = braking ? 7 : 1.4;
+    this.tailLight.intensity = braking ? 4.5 : 1.4;
     this.beams.position.copy(root.position);
     this.beams.quaternion.copy(root.quaternion);
 
