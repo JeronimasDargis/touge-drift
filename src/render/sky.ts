@@ -103,7 +103,7 @@ export function buildSky(look: Scenery['sky']): THREE.Group {
   for (let i = 0; i < look.town.lights; i++) {
     const cluster = Math.floor(random() * 5);
     const a = look.town.from + cluster * 0.42 + (random() - 0.5) * (random() - 0.2) * 0.9;
-    const drop = 0.025 + random() ** 1.6 * 0.09;
+    const drop = look.town.sink + random() ** 1.6 * 0.09;
     pos.push(Math.sin(a) * 690, -drop * 690, Math.cos(a) * 690);
     c.set(random() > 0.35 ? 0xffc073 : random() > 0.5 ? 0xcfe2ff : 0xff7a52).multiplyScalar(0.4 + random() * 0.9);
     col.push(c.r, c.g, c.b);

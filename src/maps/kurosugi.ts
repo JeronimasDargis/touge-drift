@@ -68,7 +68,7 @@ export const KUROSUGI: PassMap = {
         [760, 140, 0x0b222c, 7.3],
         [700, 90, 0x08181f, 1.9],
       ],
-      town: { lights: 160, from: 0.4 },
+      town: { lights: 160, from: 0.4, sink: 0.025 },
     },
     ground: { grass: 0x2c5140, dark: 0x17332f, soil: 0x43392f },
     trees: { count: 8200, seed: 31, near: 9.8, tall: 1.35, broadleaf: 0.78 },

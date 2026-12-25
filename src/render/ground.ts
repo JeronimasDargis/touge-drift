@@ -17,10 +17,17 @@ export class Ground {
   private readonly look: Scenery['ground'];
   private readonly upX: number;
   private readonly upZ: number;
+  /** On a lake road the land falls towards this side instead of downhill. */
+  private readonly shore: number;
+  private readonly sin: Float64Array;
+  private readonly cos: Float64Array;
 
   constructor(track: Track) {
     this.track = track;
     this.look = track.map.scenery.ground;
+    this.sin = track.heading.map(Math.sin);
+    this.cos = track.heading.map(Math.cos);
+    this.shore = track.map.water?.side ?? 0;
     // Uphill direction, from a least squares plane through the road.
     const n = track.count;
     let mx = 0;
@@ -55,7 +62,7 @@ export class Ground {
   }
 
   /** Height, distance to the road, and how far a lay-by there pushes out. `bare` ignores the levelled strip. */
-  sample(x: number, z: number, bare = false): { y: number; road: number; bay: number } {
+  sample(x: number, z: number, bare = false): { y: number; road: number; bay: number; s: number } {
     const t = this.track;
     let sum = 0;
     let sumY = 0;
@@ -71,7 +78,9 @@ export class Ground {
       const w = 1 / ((d2 + 6) * (d2 + 6));
       sum += w;
       sumY += w * t.y[i];
-      sumUp += w * (own - t.x[i] * this.upX - t.z[i] * this.upZ);
+      if (this.shore) {
+        sumUp -= w * this.shore * (dx * this.cos[i] - dz * this.sin[i]);
+      } else sumUp += w * (own - t.x[i] * this.upX - t.z[i] * this.upZ);
       if (d2 < near) {
         near = d2;
         nearY = t.y[i];
@@ -84,13 +93,17 @@ export class Ground {
     const bumps =
       (noise(x * 0.018, z * 0.018) - 0.5) * 26 * smoothstep(14, 90, road) +
       (noise(x * 0.07 + 40, z * 0.07) - 0.5) * 5 * smoothstep(9, 24, road);
-    const y = sumY / sum + rise * 0.62 * away + bumps;
+    const inlet = smoothstep(0, 22, t.inside('bridge', nearS));
+    const headland = smoothstep(-26, 4, t.inside('tunnel', nearS));
+    const y =
+      sumY / sum + rise * 0.62 * away + bumps * (1 - inlet) - inlet * 17 +
+      headland * 13 * (1 - smoothstep(24, 70, road)) * smoothstep(4, 14, road);
     const bay = Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - t.rail;
-    if (bare) return { y, road, bay };
+    if (bare) return { y, road, bay, s: nearS };
     // Levelled further out beside a lay-by.
     const bench = t.rail + BENCH + bay;
-    const level = 1 - smoothstep(bench, bench + 8, road);
-    return { y: y + (nearY - 0.75 - y) * level, road, bay };
+    const level = (1 - smoothstep(bench, bench + 8, road)) * (1 - inlet);
+    return { y: y + (nearY - 0.75 - y) * level, road, bay, s: nearS };
   }
 
   build(): THREE.Mesh {

@@ -1,3 +1,5 @@
+import type { Gains } from '../sim/autopilot';
+
 export type SectionKind = 'straight' | 'sweeper' | 'hairpin';
 
 export interface Section {
@@ -7,6 +9,8 @@ export interface Section {
   curvature: number;
   /** Rise per metre. Negative goes downhill. */
   grade: number;
+  /** What the road runs through or over here. */
+  through?: 'tunnel' | 'bridge';
 }
 
 export const straight = (length: number, grade: number): Section => ({ kind: 'straight', length, curvature: 0, grade });
@@ -18,6 +22,9 @@ export const bend = (degrees: number, radius: number, grade: number): Section =>
   curvature: Math.sign(degrees) / radius,
   grade,
 });
+
+export const tunnel = (s: Section): Section => ({ ...s, through: 'tunnel' });
+export const bridge = (s: Section): Section => ({ ...s, through: 'bridge' });
 
 type RGB = [number, number, number];
 
@@ -34,8 +41,8 @@ export interface Scenery {
     cloud: RGB;
     /** Radius, height, colour and shape of each ridgeline, furthest first. */
     ridges: [number, number, number, number][];
-    /** Lights of a town in the distance: how many, and which way. */
-    town: { lights: number; from: number };
+    /** Lights of a town in the distance: how many, which way, and how far below the horizon. */
+    town: { lights: number; from: number; sink: number };
   };
   ground: { grass: number; dark: number; soil: number };
   /** How many, how close to the road, how much taller than usual, and how rare the round ones are. */
@@ -62,6 +69,12 @@ export interface PassMap extends MapInfo {
   sections: Section[];
   /** Where street lights stand, besides the hairpins, start and finish, m. */
   lamps: number[];
+  /** Bends up to this radius get arrow boards, m. Hairpins only, if left out. */
+  chevrons?: number;
+  /** Driving habits that suit this road better than each car's own, by car. The rival uses them. */
+  pilots?: Record<string, Partial<Gains>>;
+  /** A lake along one side, 1 for left and -1 for right, and how far below the lowest road. */
+  water?: { side: number; below: number };
   /** Shrine gates over the road, m. */
   gates?: number[];
   /** Metres between the stone lanterns beside the road. */

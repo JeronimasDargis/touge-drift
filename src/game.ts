@@ -211,7 +211,7 @@ export class Game {
     this.me = this.views[index];
     this.them = [this.views[other], ...this.patrolViews];
     // The demo driver's standard habits were found in the Coupe.
-    this.pilot = this.demo ? new Autopilot(spec === COUPE ? {} : spec.pilot) : null;
+    this.pilot = this.demo ? new Autopilot(spec === COUPE && this.world.map === MAPS[0] ? {} : this.world.place.pilot(spec)) : null;
     this.panel.bind(spec, tuning);
     this.sweep();
     this.flash = 0;
@@ -436,6 +436,7 @@ export class Game {
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
     this.world.sky.position.copy(camera.position);
+    this.world.update(this.clock);
 
     this.moon.target.position.set(pose.x + run.tx * 14, pose.y, pose.z + run.tz * 14);
     this.moon.position.copy(this.moon.target.position).add(tmp.set(-46, 62, 58));

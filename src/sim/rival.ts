@@ -36,7 +36,7 @@ export class Rival extends Vehicle {
     this.track = track;
     this.spec = spec;
     this.torque = this.car.tuning.engineTorque;
-    this.pilot = new Autopilot(spec.pilot);
+    this.pilot = new Autopilot(track.pilot(spec));
   }
 
   restart(): void {

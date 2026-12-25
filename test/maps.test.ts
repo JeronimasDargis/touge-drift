@@ -61,7 +61,7 @@ for (const map of MAPS) {
     for (const spec of CARS) {
       it(`can be drifted from top to bottom in the ${spec.name}, with a rival`, () => {
         const run = new Run(track, defaultTuning(spec.tuning), spec, { rival: CARS.find((c) => c !== spec) });
-        const pilot = new Autopilot(spec.pilot);
+        const pilot = new Autopilot(track.pilot(spec));
         let drifting = 0;
         while (!run.over && run.time < 200) {
           run.step(FIXED_DT, pilot.read(run, FIXED_DT));

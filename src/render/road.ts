@@ -114,8 +114,11 @@ export function buildRoad(track: Track): THREE.Group {
   );
   const verge = toon({ color: 0x55584f });
   const out = (s: number, side: number): number => track.railAt(s, side) - rail;
-  add(ribbon(track, 0, end, 2, (s) => [[rail + 3.7 + out(s, 1), -1.6], [rail + 1.5 + out(s, 1), -0.12], [edge, -0.01]]), verge);
-  add(ribbon(track, 0, end, 2, (s) => [[-edge, -0.01], [-rail - 1.5 - out(s, -1), -0.12], [-rail - 3.7 - out(s, -1), -1.6]]), verge);
+  // On a bridge the edge of the deck stands in for the bank.
+  const bank = (s: number, side: number): [number, number] =>
+    track.inside('bridge', s) > 0 ? [rail + 0.9, rail + 0.9] : [rail + 3.7 + out(s, side), rail + 1.5 + out(s, side)];
+  add(ribbon(track, 0, end, 2, (s) => [[bank(s, 1)[0], -1.6], [bank(s, 1)[1], -0.12], [edge, -0.01]]), verge);
+  add(ribbon(track, 0, end, 2, (s) => [[-edge, -0.01], [-bank(s, -1)[1], -0.12], [-bank(s, -1)[0], -1.6]]), verge);
 
   // Lay-bys: a patch of older tarmac out to the rail, with a painted bay.
   const patch = toon({ color: 0x6d7080, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -145,7 +148,7 @@ export function buildRoad(track: Track): THREE.Group {
   }
   if (run >= 0) amber.push(strip(run, end, 0, 0.17));
   add(merge(white, ['position', 'normal']), paint(0xe8ebf2));
-  add(merge(amber, ['position', 'normal']), paint(0xf2a63a));
+  if (amber.length) add(merge(amber, ['position', 'normal']), paint(0xf2a63a));
 
   // Slow-down writing and rumble bars on the way into each hairpin.
   const slow = canvas(256, 512, (c) => {
@@ -173,7 +176,7 @@ export function buildRoad(track: Track): THREE.Group {
       bars.push(ribbon(track, at, at + 0.5, 0.5, () => [[half - 0.4, 0.012], [0.4 - half, 0.012]]));
     }
   }
-  add(merge(bars, ['position', 'normal']), paint(0xd8604a));
+  if (bars.length) add(merge(bars, ['position', 'normal']), paint(0xd8604a));
 
   // Chequered start and finish lines.
   const checks = canvas(256, 64, (c) => {
@@ -283,6 +286,7 @@ export function buildWalls(track: Track, ground: Ground): THREE.Group {
     for (let i = 0; i < n - 1; i++) {
       if (height[i] <= 0 && height[i + 1] <= 0) continue;
       const s = i * step;
+      if (track.inside('tunnel', s + step) > 0 || track.inside('tunnel', s) > 0 || track.inside('bridge', s) > -step) continue;
       const built = noise(s * 0.012 + side * 9, 3.3) > 0.62;
       const top = (at: number): number => {
         const f = clamp(at / step, 0, n - 1.001);

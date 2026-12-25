@@ -1,4 +1,6 @@
+import type { CarSpec } from '../cars/spec';
 import type { PassMap, SectionKind } from '../maps/spec';
+import type { Gains } from './autopilot';
 import type { Footing, Line, LinePoint, LinePosition, Place, Wall } from './place';
 
 /** Spacing of the centre line samples, m. */
@@ -9,6 +11,13 @@ export interface Corner {
   start: number;
   end: number;
   curvature: number;
+}
+
+/** A stretch of tunnel or bridge. */
+export interface Passage {
+  kind: 'tunnel' | 'bridge';
+  start: number;
+  end: number;
 }
 
 /** A pocket in the guardrail beside a bend, deep enough to park in. */
@@ -63,6 +72,8 @@ export class Track implements Place, Line {
   /** Places to park, on the outside of the road just before a bend. */
   readonly layBys: LayBy[] = [];
 
+  readonly passages: Passage[] = [];
+
   /** Where the run starts, and where the clock stops. */
   readonly startS = 24;
   readonly finishS: number;
@@ -81,6 +92,11 @@ export class Track implements Place, Line {
     for (const p of sections) {
       if (p.kind !== 'straight') {
         this.corners.push({ kind: p.kind, start: edge, end: edge + p.length, curvature: p.curvature });
+      }
+      if (p.through) {
+        const last = this.passages.at(-1);
+        if (last?.kind === p.through && last.end === edge) last.end += p.length;
+        else this.passages.push({ kind: p.through, start: edge, end: edge + p.length });
       }
       edge += p.length;
       for (; i < n && i * DS < edge; i++) {
@@ -114,7 +130,8 @@ export class Track implements Place, Line {
     let last = this.startS + 60;
     for (const c of this.corners) {
       const from = c.start - 2 * LAY_BY_SETBACK + 3;
-      if (from > last && Math.abs(c.curvature) > 0.015 && c.end < this.finishS) {
+      const clear = this.passages.every((p) => from > p.end + 4 || c.start < p.start - 4);
+      if (clear && from > last && Math.abs(c.curvature) > 0.015 && c.end < this.finishS) {
         this.layBys.push({ s: c.start - LAY_BY_SETBACK, side: -Math.sign(c.curvature), corner: c });
       }
       last = c.end;
@@ -137,6 +154,22 @@ export class Track implements Place, Line {
       curvature: mix(this.curvature),
       grade: mix(this.grade),
     };
+  }
+
+  /** Driving habits for a car here: the map's if it has any, otherwise the car's own. */
+  pilot(spec: CarSpec): Partial<Gains> | undefined {
+    return this.map.pilots?.[spec.id] ?? spec.pilot;
+  }
+
+  /** How far inside a tunnel or bridge a place is, m. Negative outside. */
+  inside(kind: Passage['kind'], s: number): number {
+    return Math.max(...this.passages.map((p) => (p.kind === kind ? Math.min(s - p.start, p.end - s) : -Infinity)), -1e9);
+  }
+
+  /** Height of the lake, if there is one. */
+  get waterLevel(): number | null {
+    const { water } = this.map;
+    return water ? Math.min(...this.y) - water.below : null;
   }
 
   /** Centre line to the guardrail on one side, 1 for left and -1 for right. */

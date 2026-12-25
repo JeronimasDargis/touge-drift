@@ -70,7 +70,7 @@ export const HOSHIGURE: PassMap = {
         [760, 90, 0x0c1836, 5.1],
         [700, 52, 0x08112a, 8.7],
       ],
-      town: { lights: 900, from: -0.6 },
+      town: { lights: 900, from: -0.6, sink: 0.025 },
     },
     ground: { grass: 0x35543f, dark: 0x223c37, soil: 0x4b4a43 },
     trees: { count: 5200, seed: 86, near: 11.5, tall: 1, broadleaf: 0.6 },

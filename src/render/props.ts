@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Track } from '../sim/track';
 import type { Ground } from './ground';
+import { TUNNEL_LIGHTS } from './passages';
 import { faceted, glow, merge, noise, seeded, tinted, toon } from './toon';
 
 const CHUNK = 110;
@@ -50,6 +51,7 @@ export function buildTrees(track: Track, ground: Ground): THREE.Group {
   const { count, seed, near, tall, broadleaf: rare } = track.map.scenery.trees;
   const random = seeded(seed);
   const mat = toon({ vertexColors: true });
+  const water = track.waterLevel;
   const kinds = [cedar(), broadleaf()];
   const chunks = new Map<string, THREE.Matrix4[]>();
   const q = new THREE.Quaternion();
@@ -64,6 +66,8 @@ export function buildTrees(track: Track, ground: Ground): THREE.Group {
     if (noise(x * 0.03, z * 0.03) < 0.3) continue;
     const g = ground.sample(x, z);
     if (g.road < near + g.bay * 1.4) continue;
+    if (water !== null && g.y < water + 0.8) continue;
+    if (track.inside('tunnel', g.s) > -6 && g.road < 24) continue;
     const kind = noise(x * 0.015 + 7, z * 0.015) > rare ? 1 : 0;
     const size = (kind ? 0.9 : 0.85) + random() * 0.75;
     const key = `${kind}:${Math.floor(x / CHUNK)}:${Math.floor(z / CHUNK)}`;
@@ -103,7 +107,10 @@ export function buildLamps(track: Track): { group: THREE.Group; lamps: Lamp[] } 
   for (const c of track.corners) {
     if (c.kind === 'hairpin') spots.push([(c.start + c.end) / 2, -Math.sign(c.curvature)]);
   }
-  for (const s of track.map.lamps) spots.push([s, s % 2 ? 1 : -1]);
+  for (const s of track.map.lamps) {
+    if (s > track.length - 8 || track.inside('tunnel', s) > -8) continue;
+    spots.push([s, track.map.water?.side ?? (s % 2 ? 1 : -1)]);
+  }
 
   const pole: THREE.BufferGeometry[] = [];
   const heads: THREE.BufferGeometry[] = [];
@@ -122,6 +129,14 @@ export function buildLamps(track: Track): { group: THREE.Group; lamps: Lamp[] } 
     heads.push(place(new THREE.BoxGeometry(0.62, 0.06, 0.22), foot - side * 1.95, 6.2));
     const at = foot - side * 1.95;
     lamps.push({ position: new THREE.Vector3(p.x + p.tz * at, p.y + 6.15, p.z - p.tx * at), drop: 6.15 });
+  }
+  // Down the middle of each tunnel. The fittings come with the lining.
+  for (const t of track.passages) {
+    if (t.kind !== 'tunnel') continue;
+    for (let s = t.start + 11; s < t.end - 5; s += 20) {
+      const p = track.at(s);
+      lamps.push({ position: new THREE.Vector3(p.x, p.y + TUNNEL_LIGHTS, p.z), drop: TUNNEL_LIGHTS });
+    }
   }
   const poles = new THREE.Mesh(merge(pole, ['position', 'normal']), toon({ color: 0x7d8798 }));
   poles.castShadow = true;
@@ -204,16 +219,19 @@ export function buildSigns(track: Track): THREE.Group {
   const orange = toon({ color: 0xf07a24 });
   const glass = toon({ color: 0xaecbe8, emissive: 0x26364e });
   for (const c of track.corners) {
-    if (c.kind !== 'hairpin') continue;
+    const slow = c.kind === 'hairpin';
+    if (!slow && 1 / Math.abs(c.curvature) > (track.map.chevrons ?? 0)) continue;
     const outer = -Math.sign(c.curvature);
     // Seen from the road, a left bend needs arrows pointing left.
     const left = c.curvature > 0;
-    for (let k = 0; k < 6; k++) {
-      const s = c.start + 6 + ((c.end - c.start - 10) * k) / 5;
+    const boards = slow ? 6 : Math.round((c.end - c.start) / 11);
+    for (let k = 0; k < boards; k++) {
+      const s = c.start + 6 + ((c.end - c.start - 10) * k) / (boards - 1);
       const o = outer * (track.railAt(s, outer) + 0.55);
       sign(s, o, 1.6, 0.72, 0.9, chevron, left, outer * 0.62);
       upright(s, o, 1.9);
     }
+    if (!slow) continue;
     const w = c.start - 58;
     const beside = track.railAt(w, 1) + 0.7;
     sign(w, beside, 2.5, 1.35, 1.35, warning, !left);
