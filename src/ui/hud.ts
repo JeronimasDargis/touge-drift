@@ -68,6 +68,8 @@ export class Hud {
   private shown: Record<string, string> = {};
   private readonly map: Minimap;
   private lookLeft = 0;
+  /** Time, for whatever blinks on the map, s. */
+  private beat = 0;
 
   constructor(root: HTMLElement, act: (what: Command) => void) {
     this.act = act;
@@ -250,7 +252,9 @@ export class Hud {
     if (rival) {
       this.el.mark.style.left = `${((run.place.progress(rival) ?? 0) * 100).toFixed(2)}%`;
       const gap = Math.round(rival.gap);
-      const where = Math.abs(gap) < 4 ? 'alongside' : `${Math.abs(gap)} m ${gap > 0 ? 'ahead' : 'behind'}`;
+      // In a city the map shows where it is.
+      const side = run.place instanceof City ? '' : gap > 0 ? ' ahead' : ' behind';
+      const where = Math.abs(gap) < 4 ? 'alongside' : `${Math.abs(gap)} m${side}`;
       this.text('rival', rival.finished ? 'Rival is down' : `Rival ${rival.damage.wrecked ? 'broken down, ' : ''}${where}`);
     }
 
@@ -274,6 +278,13 @@ export class Hud {
     if (!city) return this.text('street', '');
     const { x, z, yaw } = run.car.state;
     const blips: Blip[] = [];
+    if (run.rival) blips.push({ x: run.rival.car.state.x, z: run.rival.car.state.z, colour: '#f6b13d', pin: true });
+    for (const p of run.police?.patrols ?? []) {
+      const chasing = p.state === 'chasing';
+      if (p.state === 'knocked out') continue;
+      blips.push({ x: p.car.state.x, z: p.car.state.z, colour: chasing ? (this.beat % 0.5 < 0.25 ? '#ff4a72' : '#4fb4ff') : '#7fd8ff', pin: chasing });
+    }
+    this.beat += dt;
     this.map.draw(x, z, yaw, blips);
     this.lookLeft -= dt;
     if (this.lookLeft > 0) return;
@@ -311,14 +322,14 @@ export class Hud {
     if (!police) return;
     const range = run.car.tuning.policeRange;
     const chase = police.state !== 'quiet';
-    const near = !chase && police.ahead < range + 70 && !run.over;
+    const near = !chase && police.ahead < range + (run.place instanceof City ? 30 : 70) && !run.over;
     this.el.heat.hidden = !chase && !near;
     this.el.heat.classList.toggle('chase', chase);
     this.el.glare.classList.toggle('on', chase && !run.over);
     if (chase) {
       const { bust, away, distance } = police;
       const filling = bust > 0 && distance < run.car.tuning.bustDistance;
-      this.text('heatTitle', filling ? 'Too close!' : away > 0 ? 'Losing them' : 'Chase');
+      this.text('heatTitle', filling ? 'Too close!' : away > 0 ? 'Losing them' : police.seen ? 'Chase' : 'Out of sight');
       this.text('heatNote', Number.isFinite(distance) ? `${Math.round(distance)} m` : '');
       this.el.bust.style.transform = `scaleX(${bust.toFixed(3)})`;
       this.el.away.style.transform = `scaleX(${away.toFixed(3)})`;
@@ -326,7 +337,7 @@ export class Hud {
       this.el.heat.classList.toggle('hot', filling);
     } else if (near) {
       const inRange = police.ahead < range;
-      this.text('heatTitle', inRange ? 'In their sight' : 'Patrol car ahead');
+      this.text('heatTitle', inRange ? 'In their sight' : run.place instanceof City ? 'Patrol car near' : 'Patrol car ahead');
       this.text('heatNote', `${Math.round(police.ahead / 5) * 5} m`);
       this.el.heat.classList.remove('hot');
     }

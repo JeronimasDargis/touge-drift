@@ -59,6 +59,8 @@ interface MapInfo {
   scenery: Scenery;
   /** Driving habits that suit this map better than each car's own, by car. The rival uses them. */
   pilots?: Record<string, Partial<Gains>>;
+  /** How the police differ from usual here, as multiples: their cornering pace, and how far is far enough to lose them. */
+  police?: { pace?: number; escape?: number };
 }
 
 /** A road from a start to a finish, given as a list of sections. */

@@ -5,8 +5,11 @@ import { collideCars, type CarContact } from './contact';
 import { City } from './city';
 import { RoadPolice, type Police, type PoliceEvent } from './police';
 import { GRID, RoadRival, type Rival } from './rival';
+import { Trail } from './route';
 import { DriftScore, type ScoreEvent } from './score';
 import { FixedStepper } from './stepper';
+import { StreetPolice } from './streetPolice';
+import { StreetRival } from './streetRival';
 import type { Track } from './track';
 import type { Tuning } from './tuning';
 import { Vehicle, type Pose } from './vehicle';
@@ -43,6 +46,8 @@ export class Run extends Vehicle {
   readonly police: Police | null;
   /** Every car except the player's. */
   readonly others: Vehicle[] = [];
+  /** Where the player has just been, for whoever follows them through the city. */
+  readonly trail: Trail | null = null;
   time = 0;
   finished = false;
   busted = false;
@@ -57,8 +62,9 @@ export class Run extends Vehicle {
     super(place, place.start.line, tuning, spec);
     const { rival, police } = options;
     if (place instanceof City) {
-      this.rival = null;
-      this.police = null;
+      this.trail = new Trail();
+      this.rival = rival ? new StreetRival(place, rival, police?.random) : null;
+      this.police = police ? new StreetPolice(place, police.spec, police.count, police.random) : null;
     } else {
       this.rival = rival ? new RoadRival(place, rival) : null;
       this.police = police ? new RoadPolice(place, police.spec, police.count, police.random) : null;
@@ -87,6 +93,7 @@ export class Run extends Vehicle {
     const { line, s } = this.place.start;
     this.line = line;
     this.placeAt(s, this.rival ? -GRID : 0);
+    this.trail?.clear(this.car.state.x, this.y, this.car.state.z);
     this.rival?.restart();
     this.police?.restart();
   }
@@ -130,6 +137,7 @@ export class Run extends Vehicle {
     this.damage.step(dt);
     const wasTouching = this.touchingRail;
     const contact = this.settle(dt);
+    this.trail?.note(this.car.state.x, this.y, this.car.state.z);
     if (contact.touching) {
       if (contact.impact > 0.8 && !wasTouching) this.events.push({ kind: 'hit', impact: contact.impact });
       if (contact.impact > HARD_HIT) this.push(this.score.lose('rail'));

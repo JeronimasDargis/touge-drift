@@ -53,7 +53,11 @@ Each pass is one data file in `src/maps`: its road as a list of straights and be
 
 Akarigaura is a small harbour city with no finish line. A fast ring road goes round it and a flyover crosses it. Inside are two wide avenues that meet at a roundabout with a great paper lantern, tight blocks to the south-west, winding streets to the east, a hill to the north, a car park and the docks. The last two are open ground for long slides.
 
-The map at the top right turns with the car, so up is always where you are pointing, and it names the street you are on. Tapping R puts you back on the nearest street. As a run has no end here, the menu keeps your best single drift instead of a best score, and it counts even if you wreck the car later. The rival and the police are not in the city yet.
+The map at the top right turns with the car, so up is always where you are pointing, and it names the street you are on. Tapping R puts you back on the nearest street. As a run has no end here, the menu keeps your best single drift instead of a best score, and it counts even if you wreck the car later.
+
+Four patrol cars work the streets, two parked and two on their rounds. Slide in view of one and the chase is on, with more of them joining the longer it lasts. They plan their way through the streets, cut you off through side roads and follow your own line once they are close. They only know where you are while one of them can see you: get round a few corners and they search where you seemed to be heading, so keep moving and stay out of sight until the meter fills. A chase carries on if you tap R. On the map the patrol cars are pale blue, and flash when they are after you.
+
+The rival, in amber on the map, cruises near you. Come up behind and it leads, sliding the corners; go past and it follows your line and slides with you. It backs off during a chase. If you leave it well behind it turns up again in a street further on, and if it wrecks it is back a little later with a repaired car.
 
 The city is also one data file, `src/maps/akarigaura.ts`: streets as lists of corners with a width, open yards with solid blocks in them, and the hill. Streets join wherever they meet or cross. The walls, kerbs, railings, pavements and road markings are all worked out from that one shape, so what you see is what you hit.
 
@@ -138,7 +142,7 @@ Damage is kept by the simulation as overall wear, eight body areas and a list of
 - **Another car:** write a `CarSpec` next to `src/cars/coupe.ts` and add it to the list in `src/cars/index.ts`. Its `pilot` values teach the scripted driver how to handle it, and its `door` says where the bodywork is cut.
 - **The road:** `track.at(s)` gives position, direction, curvature, gradient and width at any distance along the pass, `track.locate(x, z)` goes the other way, `track.corners` lists the bends and `track.layBys` lists the places a patrol car can park.
 
-Adding `?demo` to the address lets a scripted driver take the wheel on a pass, and `?map=kurosugi&car=wren` (or `?map=akarigaura`) picks a map and a car. `?debug` puts the running game on `window.touge` for scripted checks.
+Adding `?demo` to the address lets a scripted driver take the wheel, and `?map=kurosugi&car=wren` (or `?map=akarigaura`) picks a map and a car. `?debug` puts the running game on `window.touge` for scripted checks.
 
 ## Assets
 

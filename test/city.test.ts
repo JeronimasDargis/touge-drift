@@ -1,32 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { COUPE } from '../src/cars/coupe';
-import { AKARIGAURA } from '../src/maps/akarigaura';
-import type { CarInput } from '../src/sim/car';
-import { City } from '../src/sim/city';
+import { WREN } from '../src/cars/wren';
+import { plan } from '../src/sim/route';
 import { Run } from '../src/sim/run';
 import { FIXED_DT } from '../src/sim/stepper';
+import { Tourist } from '../src/sim/tourist';
 import { defaultTuning } from '../src/sim/tuning';
-
-const city = new City(AKARIGAURA);
-const drive: CarInput = { steer: 0, throttle: 1, brake: 0, handbrake: false };
-
-/** A repeatable stand-in for Math.random. */
-function dice(seed: number): () => number {
-  let s = seed;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
-
-/** Puts a run on a street, moving. */
-function on(run: Run, name: string, s: number, offset = 0, speed = 0): void {
-  run.started = true;
-  run.line = city.streets.find((k) => k.spec.name === name)!;
-  run.placeAt(s, offset);
-  const c = run.car.state;
-  c.vx = Math.sin(c.yaw) * speed;
-  c.vz = Math.cos(c.yaw) * speed;
-  c.wheelSpeed = speed / 0.3;
-  run.car.readMotion();
-}
+import { city, dice, drive, on } from './cityRuns';
 
 describe('the street network', () => {
   it('is all one piece, with no dead ends', () => {
@@ -133,5 +113,57 @@ describe('driving in the city', () => {
     }
     expect(drifting).toBeGreaterThan(0.5);
     expect(run.over).toBe(false);
+  });
+});
+
+describe('ways through the city', () => {
+  it('leads from anywhere to anywhere, clear of the walls and with no jumps', () => {
+    const random = dice(21);
+    const spot = () => {
+      const street = Math.floor(random() * city.streets.length);
+      return { street, s: random() * city.streets[street].length };
+    };
+    for (let n = 0; n < 250; n++) {
+      const to = spot();
+      const route = plan(city, spot(), random() * 6.28, to, 0, random() * 20);
+      const goal = city.streets[to.street].at(to.s);
+      let nearest = Infinity;
+      let last = route.at(0);
+      for (let s = 1; s < route.length; s++) {
+        const p = route.at(s);
+        expect(city.depth(p.x, p.z, p.y)).toBeLessThan(-1);
+        expect(Math.hypot(p.x - last.x, p.z - last.z)).toBeLessThan(2);
+        nearest = Math.min(nearest, Math.hypot(p.x - goal.x, p.z - goal.z));
+        last = p;
+      }
+      expect(nearest).toBeLessThan(9);
+    }
+  });
+});
+
+it('can be planned from the very ends of every street', () => {
+  city.streets.forEach((street, id) => {
+    for (const s of [0, street.length]) {
+      expect(city.stretch({ street: id, s }).length).toBeGreaterThan(0);
+      expect(plan(city, { street: id, s }, 1, city.junctions[0].arms[0]).length).toBeGreaterThan(5);
+    }
+  });
+});
+
+describe('the scripted driver in the city', () => {
+  it('tours the streets for minutes without wrecking the car', { timeout: 20_000 }, () => {
+    for (const [spec, seed] of [[COUPE, 3], [WREN, 4]] as const) {
+      const run = new Run(city, defaultTuning(spec.tuning), spec);
+      const driver = new Tourist(city, spec, dice(seed));
+      run.started = true;
+      let metres = 0;
+      for (let i = 0; i < 120 / FIXED_DT && !run.over; i++) {
+        run.step(FIXED_DT, driver.read(run, FIXED_DT));
+        metres += run.car.out.speed * FIXED_DT;
+      }
+      expect(run.wrecked).toBe(false);
+      expect(metres).toBeGreaterThan(1200);
+      expect(driver.rescues).toBeLessThanOrEqual(1);
+    }
   });
 });

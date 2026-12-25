@@ -12,7 +12,7 @@ export const AKARIGAURA: CityMap = {
   id: 'akarigaura',
   name: 'Akarigaura',
   sign: '灯ヶ浦',
-  blurb: 'Free roam in a harbour city. Drive anywhere, slide everywhere.',
+  blurb: 'Free roam in a harbour city. Drive anywhere, slide everywhere, lose the patrols in the back streets.',
   hill: { from: 70, to: 235, height: 10 },
   start: { street: 'Akari Avenue south', s: 34 },
   streets: [
@@ -81,6 +81,21 @@ export const AKARIGAURA: CityMap = {
       ],
     },
   ],
+  police: { pace: 0.9 },
+  // Street corners want earlier braking and a shorter look ahead than bends on a pass.
+  pilots: {
+    coupe: {
+      hairpinGrip: 5.99, sweeperGrip: 10.4, braking: 12.1, look: 0.216, entryLead: 0.898, exitLead: 0.0235,
+      driftFrom: 0.114, pullHairpin: 0.375, pullSweeper: 0.235, wide: 2.96, angleBase: 18.7, angleBend: 56.5,
+      hold: 0.277, damp: 0.801, path: 3.45, liftOver: 4.12, steer: 2.15, settle: 0.44,
+    },
+    wren: {
+      hairpinGrip: 2.17, sweeperGrip: 9.46, braking: 13.7, look: 0.317, entryLead: 0.963, exitLead: 0.0257,
+      driftFrom: 0.116, pullHairpin: 0.37, pullSweeper: 0.216, wide: 2.76, angleBase: 18.3, angleBend: 63.7,
+      hold: 0.222, damp: 0.597, path: 5.13, liftOver: 2.92, steer: 1.22, settle: 0.327,
+    },
+    patrol: { hairpinGrip: 10.1, sweeperGrip: 9.93, braking: 10.2, look: 0.21, driftFrom: 99, steer: 1.72, settle: 0.317 },
+  },
   scenery: {
     fog: { colour: 0x1a1d48, near: 90, far: 620 },
     ambient: { sky: 0x8a90ea, ground: 0x4a3a5c, strength: 1.2 },

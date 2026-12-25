@@ -35,6 +35,8 @@ export abstract class Patrol extends Vehicle {
   distance = Infinity;
   /** Still making up the ground lost to a standing start. */
   sprinting = false;
+  /** Cornering pace on this map, as a multiple of the usual. */
+  protected pace = 1;
   protected readonly pilot: Autopilot;
   protected waited = 0;
   protected ran = 0;
@@ -55,6 +57,11 @@ export abstract class Patrol extends Vehicle {
   abstract approach(player: Vehicle): number;
   /** Puts a car that is stuck for good back on the road. */
   protected abstract free(ahead: number): boolean;
+
+  /** Any other reason to hold back, m/s. */
+  protected limit(): number {
+    return Infinity;
+  }
 
   /** Foot on the brake, or parked. */
   protected hold(pedal = 0.8): CarInput {
@@ -83,7 +90,7 @@ export abstract class Patrol extends Vehicle {
     const caught = this.distance < tuning.policeSprintGap && this.ran > UP_TO_SPEED;
     if (caught || this.ran > tuning.policeSprintTime) this.sprinting = false;
     const behind = clamp((ahead - 12) / 35, 0, 1);
-    pilot.pace = this.sprinting ? tuning.policeSprint : tuning.policePace + behind * tuning.policePush;
+    pilot.pace = (this.sprinting ? tuning.policeSprint : tuning.policePace + behind * tuning.policePush) * this.pace;
     car.tuning.engineTorque = this.torque * (this.sprinting ? 1 + tuning.policeBoost * behind : tuning.policePower);
   }
 
@@ -104,7 +111,7 @@ export abstract class Patrol extends Vehicle {
     }
     const road = giveWay(this, others);
     if (road.cap < cap) line = road.line;
-    pilot.cap = Math.min(cap, road.cap);
+    pilot.cap = Math.min(cap, road.cap, this.limit());
     pilot.line += (line - pilot.line) * (1 - Math.exp(-dt * 2));
     if (pilot.cap < 1.5) return this.hold();
 
@@ -143,6 +150,7 @@ export class RoadPatrol extends Patrol {
     super(track, track, spec);
     this.bay = bay;
     this.rail = track.rail;
+    this.pace = track.map.police?.pace ?? 1;
   }
 
   park(bay: LayBy): void {
@@ -218,6 +226,8 @@ export abstract class Police {
   away = 0;
   /** Nearest chasing car, m. */
   distance = Infinity;
+  /** Whether any car in the chase can see the player. On a pass there is nowhere to hide. */
+  seen = true;
   /** Next patrol car up the road still parked, m ahead, or Infinity. */
   ahead = Infinity;
   private sliding = 0;
@@ -238,9 +248,7 @@ export abstract class Police {
   protected abstract spread(): void;
 
   /** Whether the player is out of their reach for now. */
-  protected clear(t: Tuning, _run: Run): boolean {
-    return this.distance > t.escapeDistance;
-  }
+  protected abstract clear(t: Tuning): boolean;
 
   /** Works out the chase after everybody has moved. */
   update(dt: number, run: Run): PoliceEvent | null {
@@ -280,7 +288,7 @@ export abstract class Police {
     this.bust = clamp(this.bust + (close ? dt / t.bustTime : -dt / t.bustDrain), 0, 1);
     // Distance only counts once the opening sprint is over.
     const sprint = this.patrols.some((p) => p.state === 'chasing' && p.sprinting);
-    this.away = this.clear(t, run) && !sprint ? Math.min(1, this.away + dt / t.escapeTime) : Math.max(0, this.away - dt / 2);
+    this.away = this.clear(t) && !sprint ? Math.min(1, this.away + dt / t.escapeTime) : Math.max(0, this.away - dt / 2);
 
     if (this.bust >= 1) {
       this.state = 'busted';
@@ -322,6 +330,10 @@ export class RoadPolice extends Police {
     this.track = track;
     this.random = random;
     this.patrols = track.layBys.slice(0, count).map((bay) => new RoadPatrol(track, spec, bay));
+  }
+
+  protected clear(t: Tuning): boolean {
+    return this.distance > t.escapeDistance * (this.track.map.police?.escape ?? 1);
   }
 
   /** To a different set of bends every time. */

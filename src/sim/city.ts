@@ -230,7 +230,7 @@ export class City implements Place {
 
   wall(x: number, z: number, from: { y: number }, out: Wall): Wall {
     out.depth = this.depth(x, z, from.y);
-    if (out.depth > -1) {
+    if (out.depth > -2) {
       const e = 0.05;
       const gx = this.depth(x + e, z, from.y) - this.depth(x - e, z, from.y);
       const gz = this.depth(x, z + e, from.y) - this.depth(x, z - e, from.y);
@@ -422,8 +422,9 @@ export class City implements Place {
     const { length, loop } = this.streets[at.street];
     return this.edges.filter((e) => {
       if (e.street !== at.street) return false;
-      const lo = Math.min(e.start, e.end);
-      const hi = Math.max(e.start, e.end);
+      // A hair over, so the very end of a street still belongs to something.
+      const lo = Math.min(e.start, e.end) - 0.01;
+      const hi = Math.max(e.start, e.end) + 0.01;
       return (at.s >= lo && at.s <= hi) || (loop && at.s + length >= lo && at.s + length <= hi);
     });
   }

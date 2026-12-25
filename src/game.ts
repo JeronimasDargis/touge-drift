@@ -21,6 +21,7 @@ import { City } from './sim/city';
 import { Patrol } from './sim/police';
 import { Run } from './sim/run';
 import { FIXED_DT } from './sim/stepper';
+import { Tourist } from './sim/tourist';
 import { defaultTuning } from './sim/tuning';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -36,7 +37,9 @@ const PANELS: Record<PanelName, string> = {
   rightDoor: 'right door', leftWing: 'left wing', rightWing: 'right wing', leftMirror: 'left mirror', rightMirror: 'right mirror',
 };
 const LAMP_LIGHTS = 3;
+/** Patrol cars on a pass, and in the city. */
 const PATROLS = 3;
+const CITY_PATROLS = 4;
 /** Brightness of the player's headlights with both working. */
 const HEADLIGHT = 190;
 const LAMP_COLOUR = new THREE.Color(0xffc27a);
@@ -82,7 +85,7 @@ export class Game {
   private loading = 0;
   private readonly panel: TuningPanel;
   private readonly demo: boolean;
-  private pilot: Autopilot | null = null;
+  private pilot: Autopilot | Tourist | null = null;
   private last = 0;
   private clock = 0;
   private flash = 0;
@@ -102,7 +105,7 @@ export class Game {
     this.setUpLights();
 
     const depth = this.ink.depth;
-    const cars = CARS.length + PATROLS;
+    const cars = CARS.length + CITY_PATROLS;
     this.skids = new SkidMarks(this.scene, cars * 4);
     this.carHalos = new Halos(this.overlay, depth, cars * HALOS_PER_CAR);
     this.smoke = new Smoke(this.overlay, depth);
@@ -119,7 +122,7 @@ export class Game {
       return v;
     };
     this.views = CARS.map((spec, i) => view(spec, i));
-    this.patrolViews = Array.from({ length: PATROLS }, (_, i) => view(PATROL, CARS.length + i));
+    this.patrolViews = Array.from({ length: CITY_PATROLS }, (_, i) => view(PATROL, CARS.length + i));
 
     this.hud = new Hud(hudRoot, (c) => this.command(c));
     this.menu = new Menu(hudRoot, () => this.choose(), () => this.begin());
@@ -208,12 +211,15 @@ export class Game {
     const spec = CARS[index];
     const tuning = loadTuning(defaultTuning(spec.tuning), spec.id);
     for (const v of [...this.views, ...this.patrolViews]) v.visible = false;
-    this.run = new Run(this.world.place, tuning, spec, { rival: CARS[other], police: { spec: PATROL, count: PATROLS } });
+    const count = this.world.place instanceof City ? CITY_PATROLS : PATROLS;
+    this.run = new Run(this.world.place, tuning, spec, { rival: CARS[other], police: { spec: PATROL, count } });
     this.me = this.views[index];
     this.them = [this.views[other], ...this.patrolViews];
-    // The demo driver's standard habits were found in the Coupe.
     const { place } = this.world;
-    this.pilot = this.demo && !(place instanceof City) ? new Autopilot(spec === COUPE && this.world.map === MAPS[0] ? {} : place.pilot(spec)) : null;
+    if (!this.demo) this.pilot = null;
+    else if (place instanceof City) this.pilot = new Tourist(place, spec);
+    // The demo driver's standard habits were found in the Coupe.
+    else this.pilot = new Autopilot(spec === COUPE && this.world.map === MAPS[0] ? {} : place.pilot(spec));
     this.panel.bind(spec, tuning);
     this.sweep();
     this.flash = 0;
