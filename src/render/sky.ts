@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import type { Scenery } from '../maps/spec';
 import { noise, seeded } from './toon';
 
 /** Night sky, moon, ridgelines and the lights of a town in the valley. */
-export function buildSky(): THREE.Group {
+export function buildSky(look: Scenery['sky']): THREE.Group {
   const group = new THREE.Group();
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(900, 32, 20),
@@ -10,7 +11,13 @@ export function buildSky(): THREE.Group {
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
-      uniforms: { moon: { value: new THREE.Vector3(-0.42, 0.36, 0.83).normalize() } },
+      uniforms: {
+        moon: { value: new THREE.Vector3(-0.42, 0.36, 0.83).normalize() },
+        low: { value: look.low },
+        mid: { value: look.mid },
+        top: { value: look.top },
+        haze: { value: look.cloud },
+      },
       vertexShader: `
         varying vec3 dir;
         void main() {
@@ -20,6 +27,10 @@ export function buildSky(): THREE.Group {
       fragmentShader: `
         varying vec3 dir;
         uniform vec3 moon;
+        uniform vec3 low;
+        uniform vec3 mid;
+        uniform vec3 top;
+        uniform vec3 haze;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -30,9 +41,6 @@ export function buildSky(): THREE.Group {
         void main() {
           vec3 d = normalize(dir);
           float h = d.y;
-          vec3 low = vec3(0.060, 0.115, 0.245);
-          vec3 mid = vec3(0.022, 0.050, 0.140);
-          vec3 top = vec3(0.007, 0.014, 0.052);
           vec3 c = mix(low, mid, smoothstep(-0.02, 0.22, h));
           c = mix(c, top, smoothstep(0.2, 0.75, h));
           vec2 sky = d.xz / max(h + 0.25, 0.05);
@@ -47,7 +55,7 @@ export function buildSky(): THREE.Group {
           // Flat, hard-edged clouds.
           float n = vnoise(sky * 1.6) * 0.6 + vnoise(sky * 3.7 + 9.0) * 0.4;
           float cloud = step(0.56, n) * 0.5 + step(0.64, n) * 0.5;
-          c = mix(c, vec3(0.055, 0.095, 0.21), cloud * 0.6 * smoothstep(0.03, 0.16, h));
+          c = mix(c, haze, cloud * 0.6 * smoothstep(0.03, 0.16, h));
           float m = dot(d, moon);
           c += vec3(0.10, 0.15, 0.25) * smoothstep(0.93, 1.0, m) * 0.7;
           c += vec3(0.05, 0.07, 0.11) * step(0.9966, m);
@@ -62,12 +70,7 @@ export function buildSky(): THREE.Group {
   group.add(dome);
 
   // Three flat ridgelines, paler with distance.
-  const layers: [number, number, number, number][] = [
-    [820, 135, 0x101f42, 2.2],
-    [760, 90, 0x0c1836, 5.1],
-    [700, 52, 0x08112a, 8.7],
-  ];
-  layers.forEach(([radius, height, color, seed], i) => {
+  look.ridges.forEach(([radius, height, color, seed], i) => {
     const pos: number[] = [];
     const index: number[] = [];
     const n = 180;
@@ -97,9 +100,9 @@ export function buildSky(): THREE.Group {
   const pos: number[] = [];
   const col: number[] = [];
   const c = new THREE.Color();
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < look.town.lights; i++) {
     const cluster = Math.floor(random() * 5);
-    const a = -0.6 + cluster * 0.42 + (random() - 0.5) * (random() - 0.2) * 0.9;
+    const a = look.town.from + cluster * 0.42 + (random() - 0.5) * (random() - 0.2) * 0.9;
     const drop = 0.025 + random() ** 1.6 * 0.09;
     pos.push(Math.sin(a) * 690, -drop * 690, Math.cos(a) * 690);
     c.set(random() > 0.35 ? 0xffc073 : random() > 0.5 ? 0xcfe2ff : 0xff7a52).multiplyScalar(0.4 + random() * 0.9);

@@ -1,6 +1,6 @@
 # Touge Drift
 
-A downhill drift game for the browser: two 1980s-style cars, a rival to chase, patrol cars to lose and one Japanese mountain pass at night, drawn like a cel-shaded cartoon. Built with Three.js and TypeScript, with its own small car model.
+A downhill drift game for the browser: two 1980s-style cars, a rival to chase, patrol cars to lose and Japanese mountain roads at night, drawn like a cel-shaded cartoon. Built with Three.js and TypeScript, with its own small car model.
 
 ## Run it
 
@@ -18,7 +18,7 @@ Open the address it prints, normally http://localhost:5173. In Conductor, use th
 | `npm run dev` | Starts the game with live reload |
 | `npm run build` | Checks types and builds to `dist` |
 | `npm run preview` | Serves the build |
-| `npm test` | Runs the car, track, guardrail, score, rival, police and damage tests |
+| `npm test` | Runs the car, map, guardrail, score, rival, police and damage tests |
 
 ## Controls
 
@@ -31,13 +31,24 @@ Open the address it prints, normally http://localhost:5173. In Conductor, use th
 | Back on the road | R | Y |
 | Restart from the top | Hold R | Hold Y |
 | Pause | P or Esc | Start |
-| Change car, when paused or finished | C | Back |
+| Main menu, when paused or finished | C | Back |
+| Move through menus | Steering and pedal keys | D-pad or left stick |
+| Pick, or start from the main menu | Enter or Space | A |
 | Tuning panel | T | |
 | Sound on or off | M | |
 
+## The maps
+
+Choose a map and a car in the main menu, then press Enter. The game remembers both, and keeps a best score for each map. All the places are invented.
+
+- **Hoshigure Pass:** 2.0 km. Fast sweepers, stacked hairpins, then esses to the valley floor.
+- **Kurosugi Drop:** 1.4 km. A narrower, steeper road through a cedar forest: nine hairpins in two tight stacks, with a row of shrine gates between them.
+
+Each map is one data file in `src/maps`: its road as a list of straights and bends, plus its colours, trees and roadside objects. To add one, copy a file, change it and list it in `src/maps/index.ts`. The tests then check that it never crosses itself, that its rails have no gaps, and that both cars can drive it from top to bottom.
+
 ## The two cars
 
-Choose on the title card with the steering keys, the D-pad or a click, then accelerate to set off. The rival takes the other one.
+The rival takes whichever you leave.
 
 - **Coupe:** 1,000 kg and 300 Nm. Steady, strong, and holds an angle on power.
 - **Wren:** 830 kg and 205 Nm. A light hatch that swings round more easily and needs its speed kept up.
@@ -105,16 +116,17 @@ Damage is kept by the simulation as overall wear, eight body areas and a list of
 
 | Path | Contents |
 | --- | --- |
+| `src/maps` | One data file per map |
 | `src/sim` | Car, tyres, track, guardrails, contact, damage, rival, police, score and run. No drawing, so it runs in tests |
 | `src/cars` | One data file per car: gearing, size, tuning changes and body shape |
-| `src/render` | Road, mountain, sky, car models with their bodywork and lights, debris, camera, effects and the ink pass |
+| `src/render` | One `World` per map (freed when you leave it), road, mountain, sky, car models with their bodywork and lights, debris, camera, effects and the ink pass |
 | `src/ui`, `src/audio.ts`, `src/input.ts` | HUD, tuning panel, sound and controls |
 
 - **Several cars:** each `Car` keeps its own state and takes a plain `{ steer, throttle, brake, handbrake }` input. Nothing is shared between them.
 - **Another car:** write a `CarSpec` next to `src/cars/coupe.ts` and add it to the list in `src/cars/index.ts`. Its `pilot` values teach the scripted driver how to handle it, and its `door` says where the bodywork is cut.
 - **The road:** `track.at(s)` gives position, direction, curvature, gradient and width at any distance along the pass, `track.locate(x, z)` goes the other way, `track.corners` lists the bends and `track.layBys` lists the places a patrol car can park.
 
-Adding `?demo` to the address lets a scripted driver take the wheel, and `?car=wren` or `?car=coupe` picks the car. `?debug` puts the running game on `window.touge` for scripted checks.
+Adding `?demo` to the address lets a scripted driver take the wheel, and `?map=kurosugi&car=wren` picks a map and a car. `?debug` puts the running game on `window.touge` for scripted checks.
 
 ## Assets
 

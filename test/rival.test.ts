@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOSHIGURE } from '../src/maps/hoshigure';
 import { CARS } from '../src/cars';
 import { Autopilot } from '../src/sim/autopilot';
 import { Car, NO_INPUT, newCarState, type CarInput } from '../src/sim/car';
@@ -9,7 +10,7 @@ import { Track } from '../src/sim/track';
 import { defaultTuning } from '../src/sim/tuning';
 
 const DEG = Math.PI / 180;
-const track = new Track();
+const track = new Track(HOSHIGURE);
 
 function pair(gapX: number, gapZ: number, yaw: number, speedA: number, speedB: number): [Car, Car] {
   const make = (x: number, z: number, turn: number, v: number): Car => {
@@ -92,7 +93,7 @@ describe('cars touching', () => {
     for (let i = 0; i < 1200; i++) {
       run.step(FIXED_DT, { ...NO_INPUT, throttle: 1 });
       expect(Number.isFinite(run.car.state.x + rival.car.state.x)).toBe(true);
-      expect(Math.abs(run.offset)).toBeLessThan(track.at(run.s).railOffset);
+      expect(Math.abs(run.offset)).toBeLessThan(track.rail);
       expect(run.car.out.speed).toBeLessThan(40);
     }
     expect(run.s).toBeGreaterThan(200);

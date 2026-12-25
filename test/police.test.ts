@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { HOSHIGURE } from '../src/maps/hoshigure';
 import { PATROL } from '../src/cars/patrol';
 import { Autopilot } from '../src/sim/autopilot';
 import { NO_INPUT } from '../src/sim/car';
 import { Run } from '../src/sim/run';
 import { FIXED_DT } from '../src/sim/stepper';
-import { RAIL_OFFSET, Track } from '../src/sim/track';
+import { Track } from '../src/sim/track';
 import { defaultTuning } from '../src/sim/tuning';
 import { COUPE } from '../src/cars/coupe';
 
-const track = new Track();
+const track = new Track(HOSHIGURE);
 
 /** A repeatable stand-in for Math.random. */
 function dice(seed: number): () => number {
@@ -38,7 +39,7 @@ describe('patrol cars', () => {
     const run = start();
     const parked = run.police!.patrols;
     for (const p of parked) {
-      expect(Math.abs(p.offset) - p.car.chassis.halfWidth).toBeGreaterThan(RAIL_OFFSET);
+      expect(Math.abs(p.offset) - p.car.chassis.halfWidth).toBeGreaterThan(track.rail);
       expect(Math.abs(p.offset) + p.car.chassis.halfWidth).toBeLessThan(track.railAt(p.s, p.bay.side));
       expect(p.bay.corner.start - p.s).toBeLessThan(25);
     }

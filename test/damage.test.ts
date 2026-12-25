@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOSHIGURE } from '../src/maps/hoshigure';
 import { CARS } from '../src/cars';
 import { COUPE } from '../src/cars/coupe';
 import { PATROL } from '../src/cars/patrol';
@@ -10,7 +11,7 @@ import { FIXED_DT } from '../src/sim/stepper';
 import { Track } from '../src/sim/track';
 import { defaultTuning, type Tuning } from '../src/sim/tuning';
 
-const track = new Track();
+const track = new Track(HOSHIGURE);
 const t = defaultTuning();
 
 /** The same, but starting a hand's width from the rail it is heading for. */

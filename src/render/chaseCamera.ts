@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Run } from '../sim/run';
 import type { Pose } from '../sim/vehicle';
-import { RAIL_OFFSET } from '../sim/track';
 import { clamp } from './toon';
 
 function wrap(a: number): number {
@@ -16,7 +15,6 @@ function wrap(a: number): number {
 export class ChaseCamera {
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1200);
   private yaw = 0;
-  private side = 0;
   private lift = 0;
   private pull = 0;
   private shake = 0;
@@ -40,7 +38,7 @@ export class ChaseCamera {
   /** The same corner view once busted, with the patrol car on the bumper behind. */
   arrest(time: number, run: Run, pose: Pose): void {
     // From whichever side has more road, so the rail stays out of the way.
-    const road = run.track.at(run.s);
+    const road = run;
     const across = Math.cos(pose.yaw) * road.tz + Math.sin(pose.yaw) * road.tx;
     const side = run.offset * across > 0 ? 1 : -1;
     this.corner(time, run, pose, side, 7.5, 1.9);
@@ -55,7 +53,7 @@ export class ChaseCamera {
     const fz = Math.cos(turn);
     const x = pose.x - fx * distance;
     const z = pose.z - fz * distance;
-    const ground = run.track.at(run.track.locate(x, z, run.s).s).y;
+    const ground = run.place.frame(x, z, run, 0).y;
     camera.position.set(x, ground + height, z);
     this.look.set(pose.x + fz * 1.6 * wide, pose.y + 0.62, pose.z - fx * 1.6 * wide);
     camera.up.set(0, 1, 0);
@@ -68,15 +66,14 @@ export class ChaseCamera {
   update(dt: number, run: Run, pose: Pose): void {
     const t = run.car.tuning;
     const o = run.car.out;
-    const road = run.track.at(run.s);
 
     // Direction of travel is meaningless when nearly stopped or reversing.
     const moving = clamp((o.forward - 2) / 5, 0, 1);
     const slide = clamp(o.drift, -1.4, 1.4) * moving;
     let goal = pose.yaw + slide * (1 - t.camSwing);
     // Lean towards where the road goes next.
-    const ahead = run.track.at(run.s + 9 + o.speed * 0.45);
-    const bend = wrap(Math.atan2(ahead.tx, ahead.tz) - goal);
+    const ahead = run.place.ahead(run, 9 + o.speed * 0.45);
+    const bend = ahead ? wrap(Math.atan2(ahead.tx, ahead.tz) - goal) : 0;
     if (o.forward > 1) goal += clamp(bend, -0.9, 0.9) * t.camRoadLook * moving;
 
     if (this.fresh) {
@@ -90,16 +87,10 @@ export class ChaseCamera {
     this.pull += (clamp(o.accelLong * 0.045, -0.5, 0.45) - this.pull) * (1 - Math.exp(-dt * 3));
 
     const distance = t.camDistance + this.pull + o.speed * 0.012;
-    let x = pose.x - Math.sin(this.yaw) * distance;
-    let z = pose.z - Math.cos(this.yaw) * distance;
+    const wantX = pose.x - Math.sin(this.yaw) * distance;
+    const wantZ = pose.z - Math.cos(this.yaw) * distance;
     // Stay inside the rails so rock faces never block the view.
-    const at = run.track.locate(x, z, run.s - distance * 0.6);
-    const limit = RAIL_OFFSET + 0.35;
-    const over = at.offset - clamp(at.offset, -limit, limit);
-    this.side = over;
-    const p = run.track.at(at.s);
-    x -= p.tz * this.side;
-    z += p.tx * this.side;
+    const p = run.place.frame(wantX, wantZ, run, distance * 0.6);
 
     this.shake *= Math.exp(-dt * 7);
     const rumble = this.shake * 0.16 + clamp((o.speed - 26) / 25, 0, 1) * 0.012;
@@ -107,12 +98,12 @@ export class ChaseCamera {
     const jy = (Math.random() - 0.5) * rumble;
     // On a slope the camera's own patch of road sets a floor for its height.
     const height = Math.max(this.lift + t.camHeight, p.y + t.camHeight * 0.75);
-    this.camera.position.set(x + jx, height + jy, z);
+    this.camera.position.set(p.x + jx, height + jy, p.z);
 
     const reach = 3.2;
     this.look.set(
       pose.x + Math.sin(this.yaw) * reach,
-      this.lift + 0.95 + road.grade * reach * Math.cos(this.yaw - Math.atan2(road.tx, road.tz)),
+      this.lift + 0.95 + (run.slope.x * Math.sin(this.yaw) + run.slope.z * Math.cos(this.yaw)) * reach,
       pose.z + Math.cos(this.yaw) * reach,
     );
     this.camera.up.set(0, 1, 0);

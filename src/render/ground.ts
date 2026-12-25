@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { DS, RAIL_OFFSET, type Track } from '../sim/track';
+import type { Scenery } from '../maps/spec';
+import { DS, type Track } from '../sim/track';
 import { clamp, faceted, noise, smoothstep, toon } from './toon';
 
 const CELL = 4;
 const MARGIN = 150;
-/** The hillside is levelled out this far from the centre line. */
-const BENCH = RAIL_OFFSET + 2.6;
+/** The hillside is levelled out this far beyond the rail. */
+const BENCH = 2.6;
 
 /**
  * The mountainside. Height follows the road where it is near, sits between the
@@ -13,11 +14,13 @@ const BENCH = RAIL_OFFSET + 2.6;
  */
 export class Ground {
   private readonly track: Track;
+  private readonly look: Scenery['ground'];
   private readonly upX: number;
   private readonly upZ: number;
 
   constructor(track: Track) {
     this.track = track;
+    this.look = track.map.scenery.ground;
     // Uphill direction, from a least squares plane through the road.
     const n = track.count;
     let mx = 0;
@@ -82,10 +85,10 @@ export class Ground {
       (noise(x * 0.018, z * 0.018) - 0.5) * 26 * smoothstep(14, 90, road) +
       (noise(x * 0.07 + 40, z * 0.07) - 0.5) * 5 * smoothstep(9, 24, road);
     const y = sumY / sum + rise * 0.62 * away + bumps;
-    const bay = Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - RAIL_OFFSET;
+    const bay = Math.max(t.railAt(nearS, 1), t.railAt(nearS, -1)) - t.rail;
     if (bare) return { y, road, bay };
     // Levelled further out beside a lay-by.
-    const bench = BENCH + bay;
+    const bench = t.rail + BENCH + bay;
     const level = 1 - smoothstep(bench, bench + 8, road);
     return { y: y + (nearY - 0.75 - y) * level, road, bay };
   }
@@ -108,9 +111,9 @@ export class Ground {
     const nz = Math.ceil((z1 + MARGIN - z0) / CELL) + 1;
     const positions = new Float32Array(nx * nz * 3);
     const colours = new Float32Array(nx * nz * 3);
-    const grass = new THREE.Color(0x35543f);
-    const dark = new THREE.Color(0x223c37);
-    const soil = new THREE.Color(0x4b4a43);
+    const grass = new THREE.Color(this.look.grass);
+    const dark = new THREE.Color(this.look.dark);
+    const soil = new THREE.Color(this.look.soil);
     const c = new THREE.Color();
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) {

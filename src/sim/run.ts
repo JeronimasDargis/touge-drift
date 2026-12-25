@@ -36,6 +36,7 @@ export interface RunOptions {
 
 /** One trip down the pass: the player's car, everyone else, clock and score. */
 export class Run extends Vehicle {
+  readonly track: Track;
   readonly stepper = new FixedStepper();
   readonly score = new DriftScore();
   readonly rival: Rival | null;
@@ -53,7 +54,8 @@ export class Run extends Vehicle {
   private rolling = -1;
 
   constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
-    super(track, tuning, spec);
+    super(track, track, tuning, spec);
+    this.track = track;
     this.rival = options.rival ? new Rival(track, options.rival) : null;
     const { police } = options;
     this.police = police ? new Police(track, police.spec, police.count, police.random) : null;

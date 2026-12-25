@@ -96,20 +96,45 @@ body { margin: 0; overflow: hidden; }
 .card .pad { font-size: 13px; color: var(--blue); }
 .card .go { margin: 4px 0 0; font-size: 19px; font-weight: 800; color: var(--amber); }
 .card h2.bust { font-size: 54px; color: #ff6b8a; }
-.card.title { width: min(540px, calc(100vw - 40px)); padding: 22px 28px 18px; }
-.card.title p { margin-bottom: 12px; }
-.card.title dl { grid-template-columns: 1fr 1fr; gap: 5px 14px; font-size: 13px; padding-top: 12px; border-top: 1px solid #2f3657; }
-.card.title dl div { grid-template-columns: 76px 1fr; }
-.card.title .pad { margin: 0; }
-.cars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
-.cars button { font: inherit; color: inherit; text-align: left; display: grid; gap: 2px; align-content: start; padding: 11px 13px 12px; background: #1b2140; border: 2px solid transparent; cursor: pointer; }
-.cars button:hover { background: #232a4f; }
-.cars button[aria-pressed='true'] { border-color: var(--amber); background: #262d55; }
-.cars b { font-size: 23px; font-style: italic; }
-.cars span { font-size: 13px; font-weight: 600; color: var(--blue); }
-.cars em { font-style: normal; font-size: 13px; line-height: 1.4; }
-.card .hint { font-size: 13px; color: var(--blue); }
-.card button.go { font: inherit; font-size: 19px; font-weight: 800; margin: 0 0 14px; padding: 0; background: none; border: 0; cursor: pointer; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.choices button { font: inherit; font-size: 16px; font-weight: 800; font-style: italic; color: var(--paper); background: #1b2140; border: 0; padding: 9px 14px; cursor: pointer; }
+.choices button:is(.here, :hover) { background: var(--amber); color: var(--ink); }
+.choices kbd { font: inherit; font-size: 13px; font-weight: 600; font-style: normal; opacity: 0.7; margin-left: 9px; }
+.card .choices:last-child { margin-bottom: 0; }
+
+#view { transition: opacity 0.16s; }
+#view.changing { opacity: 0; }
+.menu { position: absolute; left: 0; top: 0; bottom: 0; width: min(690px, 100vw); overflow: auto; padding: 26px 74px 20px clamp(20px, 4vw, 54px); display: flex; flex-direction: column; background: rgba(14, 17, 34, 0.94); clip-path: polygon(0 0, 100% 0, calc(100% - 52px) 100%, 0 100%); pointer-events: auto; }
+.menu > :first-child { margin-top: auto; }
+.menu > :last-child { margin-bottom: auto; }
+.menu h1 { margin: 0 0 14px; font-size: 46px; line-height: 1; font-weight: 900; font-style: italic; }
+.menu h1 span { color: var(--red); margin-right: 14px; font-style: normal; }
+.menu h2 { margin: 0 0 7px; font-size: 17px; font-weight: 800; font-style: italic; color: var(--amber); }
+.menu button { font: inherit; color: inherit; text-align: left; background: #1b2140; border: 0; cursor: pointer; }
+.menu button:hover { background: #232a4f; }
+.menu button[aria-pressed='true'] { background: #2c3568; box-shadow: inset 5px 0 0 var(--amber); }
+.menu button.here { outline: 2px solid var(--paper); outline-offset: 0; }
+.menu button:focus-visible { outline: 2px solid var(--paper); }
+.menu :is(.maps, .cars) { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 14px; }
+.maps button { display: grid; grid-template-columns: 118px 1fr; grid-template-rows: auto 1fr; gap: 3px 9px; align-items: center; padding: 9px 9px 9px 14px; }
+.maps button > b { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
+.maps svg { width: 100%; }
+.maps path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.maps .bed { stroke: var(--ink); stroke-width: 7; }
+.maps .road { stroke: var(--blue); stroke-width: 2.6; }
+.maps [aria-pressed='true'] .road { stroke: var(--paper); }
+.maps circle { fill: var(--red); }
+.maps button > div { display: grid; align-content: center; }
+.menu button b { font-size: 19px; line-height: 1.15; font-style: italic; }
+.maps i { font-size: 12px; font-style: normal; font-weight: 600; color: var(--blue); }
+.menu em { font-style: normal; font-size: 13px; line-height: 1.35; margin: 3px 0; }
+.menu button span { font-size: 12px; font-weight: 600; color: var(--blue); }
+.menu [data-best] { color: var(--amber); }
+.menu [data-best]:empty { display: none; }
+.menu .cars button { display: grid; padding: 9px 12px 9px 15px; }
+.menu .start { align-self: start; font-size: 24px; font-weight: 900; font-style: italic; padding: 8px 40px 9px 26px; background: var(--red); color: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+.menu .start:is(:hover, .here) { background: var(--amber); outline: 0; }
+.menu p { margin: 12px 0 0; font-size: 13px; line-height: 1.45; color: var(--blue); }
 .card button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
 .result { display: flex; gap: 28px; margin-bottom: 14px; }
 .result div { display: grid; }
@@ -129,6 +154,9 @@ body { margin: 0; overflow: hidden; }
 .telemetry { margin: 0 0 6px; padding: 9px; background: #090b18; font: 12px/1.5 ui-monospace, Menlo, monospace; }
 
 @media (max-width: 720px), (max-height: 520px) {
+  .menu { padding-right: 40px; clip-path: none; }
+  .menu :is(.maps, .cars) { grid-template-columns: 1fr; }
+  .menu em { display: none; }
   .kmh b { font-size: 50px; }
   .drift span { font-size: 38px; }
   .revs { width: 150px; }
@@ -137,6 +165,6 @@ body { margin: 0; overflow: hidden; }
   .state b { font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toast, .drift { transition: none; }
+  .toast, .drift, #view { transition: none; }
   .glare.on i { animation: none; opacity: 0.2; }
 }

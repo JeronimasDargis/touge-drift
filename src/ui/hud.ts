@@ -1,7 +1,7 @@
-import { CARS } from '../cars';
 import type { Area } from '../sim/damage';
 import type { Run } from '../sim/run';
-import { defaultTuning } from '../sim/tuning';
+import type { Step } from './menu';
+import type { Command } from '../input';
 
 const DEG = 180 / Math.PI;
 
@@ -25,12 +25,12 @@ const KEYS: [string, string][] = [
   ['Space', 'Handbrake'],
   ['R', 'Back on the road (hold to restart)'],
   ['P', 'Pause'],
-  ['C', 'Change car, when paused or finished'],
+  ['C', 'Main menu, when paused or finished'],
   ['T', 'Tuning panel'],
   ['M', 'Sound on or off'],
 ];
 
-export type Card = 'title' | 'paused' | 'finish' | 'busted' | 'wrecked' | null;
+export type Card = 'paused' | 'finish' | 'busted' | 'wrecked' | null;
 
 /** The car from above, nose up, in the eight areas that take damage. */
 const AREA_SHAPES: Record<Area, string> = {
@@ -55,13 +55,17 @@ function shade(hurt: number): string {
 export class Hud {
   private readonly el: Record<string, HTMLElement> = {};
   private readonly root: HTMLElement;
+  private readonly act: (what: Command) => void;
+  /** Which button of the card is picked, and how long the card has been up, s. */
+  private button = 0;
+  private up = 0;
   private toastLeft = 0;
   private card: Card = null;
   private readonly areas: [Area, SVGElement][] = [];
   private shown: Record<string, string> = {};
 
-  /** `act` gets a car's number when one is clicked, or a command. */
-  constructor(root: HTMLElement, act: (what: number | 'any') => void) {
+  constructor(root: HTMLElement, act: (what: Command) => void) {
+    this.act = act;
     this.root = root;
     root.innerHTML = `
       <div class="score"><small>Score</small><b data-id="total">0</b></div>
@@ -109,7 +113,7 @@ export class Hud {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
       b.blur();
-      act(b.dataset.car === undefined ? 'any' : Number(b.dataset.car));
+      act(b.dataset.do as Command);
     });
   }
 
@@ -137,53 +141,78 @@ export class Hud {
     this.el.muted.hidden = !off;
   }
 
-  show(card: Card, run: Run, bestRun = 0, picked = 0): void {
-    if (card === this.card && card !== 'title') return;
+  /** Hides the driving display while the main menu is open. */
+  cover(on: boolean): void {
+    this.root.classList.toggle('covered', on || this.card !== null);
+  }
+
+  show(card: Card, run: Run, bestRun = 0): void {
+    if (card === this.card) return;
     this.card = card;
+    this.button = 0;
+    this.up = 0;
     const e = this.el.card;
     e.hidden = card === null;
-    e.classList.toggle('title', card === 'title');
-    this.root.classList.toggle('covered', card !== null);
+    this.cover(false);
     if (card === null) return;
-    const keys = `<dl>${KEYS.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-      <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road.</p>`;
-    if (card === 'title') {
-      e.innerHTML = `<h1><span>峠</span>Touge Drift</h1>
-        <p class="lead">Race a rival down the pass and link the drifts. Slide past a patrol car and it comes after you. Every knock hurts the car.</p>
-        <div class="cars" role="group" aria-label="Choose your car">${CARS.map((c, i) => {
-          const t = defaultTuning(c.tuning);
-          return `<button type="button" data-car="${i}" aria-pressed="${i === picked}"><b>${c.name}</b>
-            <span>${number.format(t.mass)} kg, ${t.engineTorque} Nm</span><em>${c.blurb ?? ''}</em></button>`;
-        }).join('')}</div>
-        <p class="hint">A and D or ← and → to choose. The rival takes the other one.</p>
-        <button type="button" class="go">Press W or ↑ to set off</button>
-        ${keys}`;
-    } else if (card === 'paused') {
-      e.innerHTML = `<h2>Paused</h2>${keys}<p class="go">Press P to carry on, C to change car</p>`;
+    const buttons = (first: [string, Command, string][]): string =>
+      `<div class="choices">${[...first, ['Main menu', 'menu', 'C'] as const]
+        .map(([label, what, key]) => `<button type="button" data-do="${what}">${label}<kbd>${key}</kbd></button>`)
+        .join('')}</div>`;
+    const again = buttons([['Go again', 'restart', 'R']]);
+    const facts = (list: [string, string][]): string =>
+      `<div class="result">${list.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>`;
+    const done = run.place.progress(run);
+    const soFar = facts([
+      ['Score', number.format(run.score.total)],
+      ...(done === null ? [] : [['Got as far as', `${Math.round(done * 100)}%`] as [string, string]]),
+      ['Time', time(run.time)],
+    ]);
+    if (card === 'paused') {
+      e.innerHTML = `<h2>Paused</h2>${buttons([['Carry on', 'pause', 'P'], ['Start again', 'restart', 'Hold R']])}
+        <dl>${KEYS.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+        <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road, Start pauses, Back opens the menu when paused.</p>`;
     } else if (card === 'busted') {
       e.innerHTML = `<h2 class="bust">Busted</h2>
         <p class="lead">The patrol stayed on your bumper too long. A busted run does not count towards your best score.</p>
-        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
-        <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
-        <div><small>Time</small><b>${time(run.time)}</b></div></div>
-        <p class="go">Press R to go again, C to change car</p>`;
+        ${soFar}${again}`;
     } else if (card === 'wrecked') {
       e.innerHTML = `<h2 class="bust">Wrecked</h2>
         <p class="lead">The car has taken all it can. The next run starts with a repaired one. A wrecked run does not count towards your best score.</p>
-        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
-        <div><small>Got as far as</small><b>${Math.round(Math.max(0, (run.s - run.track.startS) / (run.track.finishS - run.track.startS)) * 100)}%</b></div>
-        <div><small>Time</small><b>${time(run.time)}</b></div></div>
-        <p class="go">Press R to go again, C to change car</p>`;
+        ${soFar}${again}`;
     } else {
       const best = run.score.total >= bestRun && run.score.total > 0;
-      e.innerHTML = `<h2>Bottom of the pass</h2>
-        <div class="result"><div><small>Score</small><b>${number.format(run.score.total)}</b></div>
-        <div><small>Best drift</small><b>${number.format(run.score.best)}</b></div>
-        <div><small>Time</small><b>${time(run.time)}</b></div>
-        <div><small>Condition</small><b>${condition(run)}%</b></div></div>
-        <p class="lead">${best ? 'Your best score so far.' : `Your best score is ${number.format(bestRun)}.`}</p>
-        <p class="go">Press R to go again, C to change car</p>`;
+      e.innerHTML = `<h2>${run.track.map.arrived}</h2>
+        ${facts([['Score', number.format(run.score.total)], ['Best drift', number.format(run.score.best)], ['Time', time(run.time)], ['Condition', `${condition(run)}%`]])}
+        <p class="lead">${best ? 'Your best score here so far.' : `Your best score here is ${number.format(bestRun)}.`}</p>
+        ${again}`;
     }
+    this.point(0);
+  }
+
+  /** Moves between the buttons of the card on show. */
+  step(to: Step): void {
+    if (this.card) this.point(to === 'up' || to === 'left' ? -1 : 1);
+  }
+
+  /** Presses the picked button. Not at once: the driver may still be on the handbrake. */
+  press(): void {
+    if (this.up > (this.card === 'paused' ? 0.1 : 1)) this.act(this.buttons[this.button].dataset.do as Command);
+  }
+
+  private get buttons(): HTMLElement[] {
+    return [...this.el.card.querySelectorAll<HTMLElement>('.choices button')];
+  }
+
+  private point(by: number): void {
+    const { buttons } = this;
+    this.button = (this.button + by + buttons.length) % buttons.length;
+    buttons.forEach((b, i) => b.classList.toggle('here', i === this.button));
+  }
+
+  /** Keeps time for the card, paused or not. */
+  tick(dt: number): void {
+    this.up += dt;
   }
 
   update(dt: number, run: Run): void {
@@ -199,14 +228,12 @@ export class Hud {
     const revs = Math.min(1, state.rpm / run.car.tuning.redline);
     this.el.revs.style.transform = `scaleX(${revs.toFixed(3)})`;
     this.el.revs.classList.toggle('red', revs > 0.92);
-    const done = (run.s - run.track.startS) / (run.track.finishS - run.track.startS);
-    this.el.progress.style.transform = `scaleX(${Math.min(1, Math.max(0, done)).toFixed(4)})`;
+    this.el.progress.style.transform = `scaleX(${(run.place.progress(run) ?? 0).toFixed(4)})`;
 
     const { rival } = run;
     this.el.mark.hidden = !rival;
     if (rival) {
-      const there = (rival.s - run.track.startS) / (run.track.finishS - run.track.startS);
-      this.el.mark.style.left = `${(Math.min(1, Math.max(0, there)) * 100).toFixed(2)}%`;
+      this.el.mark.style.left = `${((run.place.progress(rival) ?? 0) * 100).toFixed(2)}%`;
       const gap = Math.round(rival.gap);
       const where = Math.abs(gap) < 4 ? 'alongside' : `${Math.abs(gap)} m ${gap > 0 ? 'ahead' : 'behind'}`;
       this.text('rival', rival.finished ? 'Rival is down' : `Rival ${rival.damage.wrecked ? 'broken down, ' : ''}${where}`);

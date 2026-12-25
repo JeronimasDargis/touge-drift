@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { HOSHIGURE } from '../src/maps/hoshigure';
 import { Autopilot } from '../src/sim/autopilot';
 import { NO_INPUT, type CarInput } from '../src/sim/car';
 import { Run } from '../src/sim/run';
 import { DriftScore } from '../src/sim/score';
 import { FIXED_DT } from '../src/sim/stepper';
-import { RAIL_OFFSET, Track } from '../src/sim/track';
+import { Track } from '../src/sim/track';
 import { defaultTuning } from '../src/sim/tuning';
 
 const DEG = Math.PI / 180;
-const track = new Track();
+const track = new Track(HOSHIGURE);
 
 describe('track', () => {
   it('descends through several hairpins', () => {
@@ -25,7 +26,7 @@ describe('track', () => {
         closest = Math.min(closest, Math.hypot(track.x[i] - track.x[j], track.z[i] - track.z[j]));
       }
     }
-    expect(closest).toBeGreaterThan(RAIL_OFFSET * 2 + 12);
+    expect(closest).toBeGreaterThan(track.rail * 2 + 12);
   });
 
   it('finds the place on the road for a point beside it', () => {

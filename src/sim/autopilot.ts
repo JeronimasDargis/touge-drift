@@ -1,5 +1,5 @@
 import type { Car, CarInput } from './car';
-import type { Track } from './track';
+import type { Line } from './place';
 
 const DEG = Math.PI / 180;
 
@@ -14,10 +14,10 @@ function wrap(a: number): number {
 /** Sideways pull used to drive round a bend without sliding, m/s². */
 const IN_BEND_GRIP = 8.5;
 
-/** Everything a driver can see: one car and where it is on the pass. */
+/** Everything a driver can see: one car and the line it is following. */
 export interface DriverView {
   car: Car;
-  track: Track;
+  line: Line;
   s: number;
   offset: number;
   started: boolean;
@@ -85,7 +85,7 @@ export class Autopilot {
   }
 
   read(run: DriverView, dt: number): CarInput {
-    const { car, track, s } = run;
+    const { car, line, s } = run;
     const o = car.out;
     const c = car.state;
     const v = o.speed;
@@ -95,7 +95,7 @@ export class Autopilot {
     let limit = 34;
     let inBend = this.sliding === 0;
     for (let d = 0; d < 75; d += 3) {
-      const k = Math.abs(track.at(s + d).curvature);
+      const k = Math.abs(line.at(s + d).curvature);
       let grip = k > 0.035 ? g.hairpinGrip : g.sweeperGrip;
       // Entry speeds leave room for the slide. Already in the bend without one,
       // there is grip to spare, so get going again.
@@ -108,7 +108,7 @@ export class Autopilot {
     const over = v - limit;
 
     // Aim a little inside on bends.
-    const aim = track.at(s + 5 + v * g.look);
+    const aim = line.at(s + 5 + v * g.look);
     const inside = clamp(aim.curvature * 42, -1.7, 1.7) + this.line;
     const ax = aim.x + aim.tz * inside - c.x;
     const az = aim.z - aim.tx * inside - c.z;
@@ -116,12 +116,12 @@ export class Autopilot {
     const pathError = wrap(Math.atan2(ax, az) - going);
     const drift = -o.drift;
 
-    const near = track.at(s + 3 + v * g.entryLead).curvature;
+    const near = line.at(s + 3 + v * g.entryLead).curvature;
     if (this.sliding === 0 && Math.abs(near) > g.driftFrom && v > 9 && Math.abs(drift) < 14 * DEG) {
       this.sliding = Math.sign(near);
       this.pull = Math.abs(near) > 0.035 ? g.pullHairpin : g.pullSweeper;
     }
-    if (this.sliding !== 0 && track.at(s + 2 + v * g.exitLead).curvature * this.sliding < g.driftFrom * 0.5) {
+    if (this.sliding !== 0 && line.at(s + 2 + v * g.exitLead).curvature * this.sliding < g.driftFrom * 0.5) {
       this.sliding = 0;
     }
     if (v < 5) this.sliding = 0;
@@ -156,7 +156,7 @@ export class Autopilot {
     if (this.stuck > 1) this.reversing = 1.3;
     this.reversing = Math.max(0, this.reversing - dt);
     if (this.reversing > 0) {
-      const p = track.at(s);
+      const p = line.at(s);
       const error = wrap(Math.atan2(p.tx, p.tz) - c.yaw);
       return { steer: clamp(-error * 3, -1, 1), throttle: 0, brake: 1, handbrake: false };
     }

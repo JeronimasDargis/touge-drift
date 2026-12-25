@@ -5,29 +5,31 @@ import { COUPE } from './cars/coupe';
 import { PATROL } from './cars/patrol';
 import type { CarSpec } from './cars/spec';
 import { Input, type Command } from './input';
+import { MAPS } from './maps';
+import type { MapSpec } from './maps/spec';
 import type { PanelName } from './render/bodywork';
 import { BEACONS } from './render/carModel';
 import { CarView, HALOS_PER_CAR, HEAD_COLOUR, type SharedEffects } from './render/carView';
 import { ChaseCamera } from './render/chaseCamera';
 import { Debris } from './render/debris';
-import { Halos, SCRAPE, SkidMarks, Smoke, Sparks, lightCone } from './render/effects';
-import { Ground } from './render/ground';
+import { Halos, SCRAPE, SkidMarks, Smoke, Sparks } from './render/effects';
 import { InkPass } from './render/post';
-import { buildLamps, buildSigns, buildTrees, type Lamp } from './render/props';
-import { buildRoad, buildWalls } from './render/road';
-import { buildSky } from './render/sky';
 import { smoothstep } from './render/toon';
+import { World } from './render/world';
 import { Autopilot } from './sim/autopilot';
 import { Patrol } from './sim/police';
 import { Run } from './sim/run';
 import { FIXED_DT } from './sim/stepper';
-import { Track } from './sim/track';
 import { defaultTuning } from './sim/tuning';
 import { Hud } from './ui/hud';
+import { Menu } from './ui/menu';
 import { TuningPanel, loadTuning } from './ui/panel';
 
 const BEST = 'touge-drift.best';
-const CHOICE = 'touge-drift.car';
+const CAR = 'touge-drift.car';
+const MAP = 'touge-drift.map';
+/** A map is built once the menu has rested on it this long, ms. */
+const DWELL = 220;
 const PANELS: Record<PanelName, string> = {
   bonnet: 'bonnet', boot: 'boot lid', frontBumper: 'front bumper', rearBumper: 'rear bumper', leftDoor: 'left door',
   rightDoor: 'right door', leftWing: 'left wing', rightWing: 'right wing', leftMirror: 'left mirror', rightMirror: 'right mirror',
@@ -41,8 +43,8 @@ const TAIL_COLOUR = new THREE.Color(0xff3524);
 
 export class Game {
   run!: Run;
-  /** Which of CARS the player drives. The rival takes the other. */
-  picked = 0;
+  /** The map on show, and everything built for it. */
+  world!: World;
   readonly renderer: THREE.WebGLRenderer;
   readonly chase = new ChaseCamera();
   paused = false;
@@ -53,7 +55,6 @@ export class Game {
   private readonly scene = new THREE.Scene();
   private readonly overlay = new THREE.Scene();
   private readonly ink = new InkPass();
-  private readonly track = new Track();
   /** One view per car to choose from, and one per patrol car. */
   private readonly views: CarView[];
   private readonly patrolViews: CarView[];
@@ -66,17 +67,18 @@ export class Game {
   private readonly sparks: Sparks;
   private readonly skids: SkidMarks;
   private readonly carHalos: Halos;
-  private readonly sky = buildSky();
-  private readonly moon = new THREE.DirectionalLight(0x9db8ff, 1.35);
+  private readonly moon = new THREE.DirectionalLight();
   private readonly heads = new THREE.SpotLight(HEAD_COLOUR, HEADLIGHT, 100, 0.56, 0.6, 1.15);
   private readonly tailLight = new THREE.PointLight(TAIL_COLOUR, 0, 9, 1.6);
   /** One real light stands in for whichever roof lights are nearest. */
   private readonly beaconLight = new THREE.PointLight(0xffffff, 0, 30, 1.3);
-  private readonly lamps: Lamp[];
+  private readonly ambient = new THREE.HemisphereLight();
   private readonly lampLights: THREE.SpotLight[] = [];
   private readonly sound = new Sound();
   private readonly input: Input;
   private readonly hud: Hud;
+  private readonly menu: Menu;
+  private loading = 0;
   private readonly panel: TuningPanel;
   private readonly demo: boolean;
   private pilot: Autopilot | null = null;
@@ -95,40 +97,17 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const { track } = this;
     this.demo = query.has('demo');
-
-    const ground = new Ground(track);
-    const { group: lampPosts, lamps } = buildLamps(track);
-    this.lamps = lamps;
-    this.scene.fog = new THREE.Fog(0x0d1a3a, 70, 420);
-    this.scene.add(
-      this.sky,
-      ground.build(),
-      buildRoad(track),
-      buildWalls(track, ground),
-      buildTrees(track, ground),
-      buildSigns(track),
-      lampPosts,
-    );
     this.setUpLights();
 
     const depth = this.ink.depth;
     const cars = CARS.length + PATROLS;
     this.skids = new SkidMarks(this.scene, cars * 4);
-    const lampHalos = new Halos(this.overlay, depth, lamps.length);
-    lamps.forEach((l, i) => {
-      lampHalos.set(i, l.position, 3.4, LAMP_COLOUR, 0.75);
-      const cone = lightCone(l.drop, 0.25, 3.1, 0xffc27a, 0.16, depth);
-      cone.position.copy(l.position);
-      this.overlay.add(cone);
-    });
-    lampHalos.flush();
     this.carHalos = new Halos(this.overlay, depth, cars * HALOS_PER_CAR);
     this.smoke = new Smoke(this.overlay, depth);
     this.sparks = new Sparks(this.overlay, depth);
     this.scrapes = new SkidMarks(this.scene, cars, SCRAPE);
-    this.debris = new Debris(this.scene, track);
+    this.debris = new Debris(this.scene);
     const fx: SharedEffects = {
       halos: this.carHalos, skids: this.skids, smoke: this.smoke, sparks: this.sparks, scrapes: this.scrapes, debris: this.debris,
     };
@@ -141,12 +120,15 @@ export class Game {
     this.views = CARS.map((spec, i) => view(spec, i));
     this.patrolViews = Array.from({ length: PATROLS }, (_, i) => view(PATROL, CARS.length + i));
 
-    this.hud = new Hud(hudRoot, (c) => (typeof c === 'number' ? this.choose(c) : this.command(c)));
+    this.hud = new Hud(hudRoot, (c) => this.command(c));
+    this.menu = new Menu(hudRoot, () => this.choose(), () => this.begin());
     this.panel = new TuningPanel(document.body);
-    this.pick(this.lastChoice(query.get('car')));
+    this.menu.map = this.remembered(MAPS, MAP, query.get('map'));
+    this.menu.car = this.remembered(CARS, CAR, query.get('car'));
+    this.load();
     if (query.has('tuning')) this.panel.toggle();
     this.input = new Input((c) => this.command(c));
-    this.hud.show('title', this.run, 0, this.picked);
+    this.openMenu();
     if (this.demo) this.begin();
 
     addEventListener('resize', () => this.resize());
@@ -155,15 +137,11 @@ export class Game {
     });
     addEventListener('pointerdown', () => this.sound.start());
     this.resize();
-    // Compile everything now, so the first corner does not stutter.
-    this.place(1 / 60);
-    this.renderer.compile(this.scene, this.chase.camera);
-    this.renderer.compile(this.overlay, this.chase.camera);
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
   private setUpLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0x6f8fe0, 0x2a3350, 1.1));
+    this.scene.add(this.ambient);
     const shadow = this.moon.shadow;
     this.moon.castShadow = true;
     shadow.mapSize.set(2048, 2048);
@@ -178,30 +156,65 @@ export class Game {
     }
   }
 
-  /** The car named in the address, or the one driven last time. */
-  private lastChoice(named: string | null): number {
+  /** The one named in the address, or the one chosen last time. */
+  private remembered(list: readonly { id: string }[], key: string, named: string | null): number {
     let id = named;
     try {
-      id ??= localStorage.getItem(CHOICE);
+      id ??= localStorage.getItem(key);
     } catch {
-      // Without storage the first car is offered.
+      // Without storage the first is offered.
     }
-    return Math.max(0, CARS.findIndex((c) => c.id === id));
+    return Math.max(0, list.findIndex((c) => c.id === id));
   }
 
-  /** Sets up a run with one car for the player and the next for the rival. */
-  private pick(index: number): void {
-    this.picked = index;
+  /** Swaps in the chosen map, freeing the last one, and sets up a run on it. */
+  private load(): void {
+    clearTimeout(this.loading);
+    this.loading = 0;
+    const map = MAPS[this.menu.map];
+    if (this.world?.map !== map) {
+      this.sweep();
+      const last = this.world;
+      last?.solid.removeFromParent();
+      last?.light.removeFromParent();
+      const world = new World(map, this.ink.depth);
+      this.world = world;
+      this.scene.add(world.solid);
+      this.overlay.add(world.light);
+      const { fog, ambient, moon } = map.scenery;
+      this.scene.fog = new THREE.Fog(fog.colour, fog.near, fog.far);
+      this.ambient.color.set(ambient.sky);
+      this.ambient.groundColor.set(ambient.ground);
+      this.ambient.intensity = ambient.strength;
+      this.moon.color.set(moon.colour);
+      this.moon.intensity = moon.strength;
+      this.debris.place = world.place;
+      this.pick();
+      // Compile everything now, so the first corner does not stutter.
+      this.place(1 / 60);
+      this.renderer.compile(this.scene, this.chase.camera);
+      this.renderer.compile(this.overlay, this.chase.camera);
+      // Only now, so that shaders both maps use are kept.
+      last?.dispose();
+    } else this.pick();
+    this.renderer.domElement.classList.remove('changing');
+  }
+
+  /** Sets up a run with the chosen car for the player and the next for the rival. */
+  private pick(): void {
+    const index = this.menu.car;
     const other = (index + 1) % CARS.length;
     const spec = CARS[index];
     const tuning = loadTuning(defaultTuning(spec.tuning), spec.id);
-    this.run = new Run(this.track, tuning, spec, { rival: CARS[other], police: { spec: PATROL, count: PATROLS } });
+    for (const v of [...this.views, ...this.patrolViews]) v.visible = false;
+    this.run = new Run(this.world.place, tuning, spec, { rival: CARS[other], police: { spec: PATROL, count: PATROLS } });
     this.me = this.views[index];
     this.them = [this.views[other], ...this.patrolViews];
     // The demo driver's standard habits were found in the Coupe.
     this.pilot = this.demo ? new Autopilot(spec === COUPE ? {} : spec.pilot) : null;
     this.panel.bind(spec, tuning);
     this.sweep();
+    this.flash = 0;
     this.chase.snap();
   }
 
@@ -213,20 +226,46 @@ export class Game {
     this.debris.clear();
   }
 
-  /** Changes car on the title card. */
-  private choose(index: number): void {
-    if (!this.waiting) return;
-    this.pick((index + CARS.length) % CARS.length);
-    this.hud.show('title', this.run, 0, this.picked);
+  /** Something else was picked in the menu. */
+  private choose(): void {
     try {
-      localStorage.setItem(CHOICE, CARS[this.picked].id);
+      localStorage.setItem(CAR, CARS[this.menu.car].id);
+      localStorage.setItem(MAP, MAPS[this.menu.map].id);
     } catch {
       // The choice simply lasts until the page is closed.
     }
+    clearTimeout(this.loading);
+    this.loading = 0;
+    if (this.world.map === MAPS[this.menu.map]) {
+      this.renderer.domElement.classList.remove('changing');
+      this.pick();
+    } else {
+      this.renderer.domElement.classList.add('changing');
+      this.loading = window.setTimeout(() => this.load(), DWELL);
+    }
+  }
+
+  private openMenu(): void {
+    this.paused = false;
+    this.waiting = true;
+    this.hud.show(null, this.run);
+    this.pick();
+    this.menu.show((map) => this.best(map));
+    this.hud.cover(true);
   }
 
   private begin(): void {
+    if (this.loading) this.load();
     this.waiting = false;
+    this.menu.hide();
+    this.chase.snap();
+    this.hud.cover(false);
+  }
+
+  private restart(): void {
+    this.paused = false;
+    this.run.restart();
+    this.sweep();
     this.chase.snap();
     this.hud.show(null, this.run);
   }
@@ -243,24 +282,19 @@ export class Game {
       this.sound.muted = !this.sound.muted;
       this.hud.mute(this.sound.muted);
     } else if (this.waiting) {
-      if (c === 'any') this.begin();
-      else if (c === 'left') this.choose(this.picked - 1);
-      else if (c === 'right') this.choose(this.picked + 1);
-    } else if (c === 'garage') {
-      if (!this.paused && !this.run.over) return;
-      this.paused = false;
-      this.waiting = true;
-      this.pick(this.picked);
-      this.hud.show('title', this.run, 0, this.picked);
+      if (c === 'ok') this.begin();
+      else if (c === 'up' || c === 'down' || c === 'left' || c === 'right') this.menu.step(c);
+    } else if (this.hud.showing) {
+      // Paused, or over one way or another: the card has buttons.
+      if (c === 'ok') this.hud.press();
+      else if (c === 'up' || c === 'down' || c === 'left' || c === 'right') this.hud.step(c);
+      else if (c === 'menu') this.openMenu();
+      else if (c === 'pause' && this.paused) this.setPaused(false);
+      else if (c === 'restart' || (c === 'reset' && !this.paused)) this.restart();
     } else if (c === 'pause') {
-      if (!this.run.over) this.setPaused(!this.paused);
-    } else if (this.paused) {
-      return;
+      if (!this.run.over) this.setPaused(true);
     } else if (c === 'restart' || (c === 'reset' && this.run.over)) {
-      this.run.restart();
-      this.sweep();
-      this.chase.snap();
-      this.hud.show(null, this.run);
+      this.restart();
     } else if (c === 'reset') {
       this.run.recover();
       this.chase.snap();
@@ -300,6 +334,7 @@ export class Game {
       this.hud.update(dt, this.run);
       this.flash *= Math.exp(-dt * 14);
     }
+    this.hud.tick(dt);
     this.sound.update(dt, this.run, this.paused);
     this.report(dt);
     const pace = smoothstep(24, 40, this.run.car.out.speed);
@@ -367,22 +402,27 @@ export class Game {
     }
   }
 
-  private finish(): void {
-    let best = this.run.score.total;
+  /** Best score on a map so far. The first map keeps the name it had when it was the only one. */
+  private best(map: MapSpec, score = 0): number {
+    const key = map === MAPS[0] ? BEST : `${BEST}.${map.id}`;
     try {
-      best = Math.max(best, Number(localStorage.getItem(BEST)) || 0);
-      localStorage.setItem(BEST, String(best));
+      const best = Math.max(score, Number(localStorage.getItem(key)) || 0);
+      if (score > 0) localStorage.setItem(key, String(best));
+      return best;
     } catch {
       // The score still shows when storage is not available.
+      return score;
     }
-    this.hud.show('finish', this.run, best);
+  }
+
+  private finish(): void {
+    this.hud.show('finish', this.run, this.best(this.world.map, this.run.score.total));
   }
 
   /** Moves the car, camera and lights to match the simulation. */
   private place(dt: number): void {
     const { run, tmp } = this;
     const pose = run.drawPose();
-    const road = run.track.at(run.s);
     this.me.visible = true;
     this.me.place(dt, run, pose);
     if (this.me.shed) {
@@ -395,9 +435,9 @@ export class Game {
     else this.chase.update(dt, run, pose);
     const camera = this.chase.camera;
     camera.updateMatrixWorld();
-    this.sky.position.copy(camera.position);
+    this.world.sky.position.copy(camera.position);
 
-    this.moon.target.position.set(pose.x + road.tx * 14, pose.y, pose.z + road.tz * 14);
+    this.moon.target.position.set(pose.x + run.tx * 14, pose.y, pose.z + run.tz * 14);
     this.moon.position.copy(this.moon.target.position).add(tmp.set(-46, 62, 58));
     this.moon.target.updateMatrixWorld();
 
@@ -436,7 +476,7 @@ export class Game {
     this.carHalos.flush();
 
     // A few real lights serve whichever street lamps are closest.
-    const near = this.lamps
+    const near = this.world.lamps
       .map((l) => ({ l, d: l.position.distanceTo(root.position) }))
       .sort((a, b) => a.d - b.d);
     this.lampLights.forEach((light, i) => {

@@ -64,7 +64,7 @@ export class Smoke {
   private readonly grow = new Float32Array(SMOKE);
   private next = 0;
 
-  constructor(scene: THREE.Scene, depth: SceneDepth) {
+  constructor(scene: THREE.Object3D, depth: SceneDepth) {
     this.sprites = new Sprites(
       SMOKE,
       depth,
@@ -149,7 +149,7 @@ export class Sparks {
   private readonly age = new Float32Array(SPARKS).fill(1);
   private next = 0;
 
-  constructor(scene: THREE.Scene, depth: SceneDepth) {
+  constructor(scene: THREE.Object3D, depth: SceneDepth) {
     this.sprites = new Sprites(
       SPARKS,
       depth,
@@ -201,7 +201,7 @@ export class Sparks {
 export class Halos {
   private readonly sprites: Sprites;
 
-  constructor(scene: THREE.Scene, depth: SceneDepth, count: number) {
+  constructor(scene: THREE.Object3D, depth: SceneDepth, count: number) {
     this.sprites = new Sprites(
       count,
       depth,
@@ -289,7 +289,7 @@ export class SkidMarks {
   private readonly edge: [THREE.Vector3, THREE.Vector3][];
   private readonly strength: number[];
 
-  constructor(scene: THREE.Scene, wheels: number, style = RUBBER) {
+  constructor(scene: THREE.Object3D, wheels: number, style = RUBBER) {
     this.style = style;
     this.position = new THREE.BufferAttribute(new Float32Array(style.count * 12), 3);
     this.alpha = new THREE.BufferAttribute(new Float32Array(style.count * 4), 1);

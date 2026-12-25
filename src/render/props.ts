@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAIL_OFFSET, type Track } from '../sim/track';
+import type { Track } from '../sim/track';
 import type { Ground } from './ground';
 import { faceted, glow, merge, noise, seeded, tinted, toon } from './toon';
 
@@ -47,29 +47,30 @@ function broadleaf(): THREE.BufferGeometry {
 /** Instanced trees, split into square chunks so far ones can be skipped. */
 export function buildTrees(track: Track, ground: Ground): THREE.Group {
   const group = new THREE.Group();
-  const random = seeded(86);
+  const { count, seed, near, tall, broadleaf: rare } = track.map.scenery.trees;
+  const random = seeded(seed);
   const mat = toon({ vertexColors: true });
   const kinds = [cedar(), broadleaf()];
   const chunks = new Map<string, THREE.Matrix4[]>();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
 
-  for (let i = 0; i < 5200; i++) {
+  for (let i = 0; i < count; i++) {
     // Scattered from the road outwards, thickest near it.
     const p = track.at(random() * track.length);
-    const o = (random() < 0.5 ? -1 : 1) * (11 + random() ** 1.7 * 95);
+    const o = (random() < 0.5 ? -1 : 1) * (near - 0.5 + random() ** 1.7 * 95);
     const x = p.x + p.tz * o + (random() - 0.5) * 6;
     const z = p.z - p.tx * o + (random() - 0.5) * 6;
     if (noise(x * 0.03, z * 0.03) < 0.3) continue;
     const g = ground.sample(x, z);
-    if (g.road < 11.5 + g.bay * 1.4) continue;
-    const kind = noise(x * 0.015 + 7, z * 0.015) > 0.6 ? 1 : 0;
+    if (g.road < near + g.bay * 1.4) continue;
+    const kind = noise(x * 0.015 + 7, z * 0.015) > rare ? 1 : 0;
     const size = (kind ? 0.9 : 0.85) + random() * 0.75;
     const key = `${kind}:${Math.floor(x / CHUNK)}:${Math.floor(z / CHUNK)}`;
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(x, g.y - 0.3, z),
       q.setFromAxisAngle(up, random() * 6.28),
-      new THREE.Vector3(size, size * (0.9 + random() * 0.35), size),
+      new THREE.Vector3(size, size * tall * (0.9 + random() * 0.35), size),
     );
     let list = chunks.get(key);
     if (!list) chunks.set(key, (list = []));
@@ -102,7 +103,7 @@ export function buildLamps(track: Track): { group: THREE.Group; lamps: Lamp[] } 
   for (const c of track.corners) {
     if (c.kind === 'hairpin') spots.push([(c.start + c.end) / 2, -Math.sign(c.curvature)]);
   }
-  for (const s of [235, 505, 700, 905, 1130, 1210, 1345, 1625, 1870]) spots.push([s, s % 2 ? 1 : -1]);
+  for (const s of track.map.lamps) spots.push([s, s % 2 ? 1 : -1]);
 
   const pole: THREE.BufferGeometry[] = [];
   const heads: THREE.BufferGeometry[] = [];
@@ -207,7 +208,7 @@ export function buildSigns(track: Track): THREE.Group {
     const outer = -Math.sign(c.curvature);
     // Seen from the road, a left bend needs arrows pointing left.
     const left = c.curvature > 0;
-        for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 6; k++) {
       const s = c.start + 6 + ((c.end - c.start - 10) * k) / 5;
       const o = outer * (track.railAt(s, outer) + 0.55);
       sign(s, o, 1.6, 0.72, 0.9, chevron, left, outer * 0.62);
@@ -236,8 +237,72 @@ export function buildSigns(track: Track): THREE.Group {
   }
 
   buildRestStop(track, group);
+  buildGates(track, group);
   group.add(new THREE.Mesh(merge(posts, ['position', 'normal']), toon({ color: 0xaab2c0 })));
   return group;
+}
+
+/** Shrine gates over the road, painted vermilion with a dark cap. */
+function buildGates(track: Track, group: THREE.Group): void {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const s of track.map.gates ?? []) {
+    const p = track.at(s);
+    const foot = track.rail + 0.95;
+    const red = 0xd9472f;
+    const part = (g: THREE.BufferGeometry, x: number, y: number, colour: number): void => {
+      g.translate(x, y, 0);
+      g.rotateY(Math.atan2(p.tx, p.tz));
+      g.translate(p.x, p.y, p.z);
+      parts.push(tinted(faceted(g), colour));
+    };
+    for (const side of [1, -1]) {
+      part(new THREE.CylinderGeometry(0.24, 0.29, 8.4, 9), side * foot, 3.3, red);
+      part(new THREE.CylinderGeometry(0.36, 0.4, 1.5, 9), side * foot, -0.1, 0x2b2c38);
+      // The top beam lifts a little at each end.
+      const tip = new THREE.BoxGeometry(1.9, 0.42, 0.62);
+      tip.rotateZ(side * 0.13);
+      part(tip, side * (foot + 0.75), 7.76, 0x2b2c38);
+    }
+    part(new THREE.BoxGeometry(2 * foot + 0.6, 0.42, 0.62), 0, 7.62, 0x2b2c38);
+    part(new THREE.BoxGeometry(2 * foot + 1.5, 0.36, 0.44), 0, 7.24, red);
+    part(new THREE.BoxGeometry(2 * foot + 0.9, 0.36, 0.34), 0, 6.1, red);
+    part(new THREE.BoxGeometry(0.5, 0.8, 0.3), 0, 6.67, 0x2b2c38);
+  }
+  if (!parts.length) return;
+  const gates = new THREE.Mesh(merge(parts), toon({ vertexColors: true }));
+  gates.castShadow = true;
+  gates.receiveShadow = true;
+  group.add(gates);
+}
+
+/** Stone lanterns with a flame inside, down alternate sides of the road. */
+export function buildLanterns(track: Track): { group: THREE.Group; flames: THREE.Vector3[] } {
+  const group = new THREE.Group();
+  const flames: THREE.Vector3[] = [];
+  const every = track.map.lanterns;
+  if (!every) return { group, flames };
+  const stone: THREE.BufferGeometry[] = [];
+  const fire: THREE.BufferGeometry[] = [];
+  for (let s = track.startS + 16, k = 0; s < track.length - 10; s += every, k++) {
+    const side = k % 2 ? 1 : -1;
+    const p = track.at(s);
+    const o = side * (track.railAt(s, side) + 0.75);
+    const put = (g: THREE.BufferGeometry, y: number, list: THREE.BufferGeometry[]): void => {
+      g.rotateY(Math.atan2(p.tx, p.tz) + Math.PI / 4);
+      g.translate(p.x + p.tz * o, p.y + y, p.z - p.tx * o);
+      list.push(faceted(g));
+    };
+    put(new THREE.CylinderGeometry(0.34, 0.42, 0.7, 6), -0.1, stone);
+    put(new THREE.CylinderGeometry(0.13, 0.17, 0.95, 6), 0.65, stone);
+    put(new THREE.CylinderGeometry(0.36, 0.24, 0.16, 6), 1.18, stone);
+    put(new THREE.BoxGeometry(0.34, 0.36, 0.34), 1.44, fire);
+    put(new THREE.CylinderGeometry(0.06, 0.52, 0.32, 6), 1.78, stone);
+    flames.push(new THREE.Vector3(p.x + p.tz * o, p.y + 1.45, p.z - p.tx * o));
+  }
+  const body = new THREE.Mesh(merge(stone, ['position', 'normal']), toon({ color: 0x8b95a0 }));
+  body.castShadow = true;
+  group.add(body, new THREE.Mesh(merge(fire, ['position']), glow(0xffa64d, 1.7)));
+  return { group, flames };
 }
 
 /** Drinks machines glowing beside the start line, with made-up labels. */
@@ -255,7 +320,7 @@ function buildRestStop(track: Track, group: THREE.Group): void {
       c.fillRect(10, 12, 108, 120);
       const colours = ['#d9483b', '#2f7fc9', '#efb52f', '#3b9e6a', '#7b4c36'];
       for (let r = 0; r < 3; r++)
-        for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 6; k++) {
           c.fillStyle = colours[(r * 2 + k) % 5];
           c.fillRect(16 + k * 17, 20 + r * 38, 11, 25);
           c.fillStyle = '#39405a';
@@ -274,10 +339,10 @@ function buildRestStop(track: Track, group: THREE.Group): void {
   const accents = ['#2c5fae', '#c23b32', '#e8ecf2'];
   accents.forEach((accent, i) => {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.86, 1.02), toon({ color: accent }));
-    box.position.set(RAIL_OFFSET + 1.35, 0.85, i * 1.12 - 1);
+    box.position.set(track.rail + 1.35, 0.85, i * 1.12 - 1);
     box.castShadow = true;
     const front = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.8), face(accent));
-    front.position.set(RAIL_OFFSET + 0.94, 0.87, i * 1.12 - 1);
+    front.position.set(track.rail + 0.94, 0.87, i * 1.12 - 1);
     front.rotation.y = -Math.PI / 2;
     stop.add(box, front);
   });

@@ -93,8 +93,7 @@ export class CarView {
   }
 
   place(dt: number, v: Vehicle, pose: Pose): void {
-    const road = v.track.at(v.s);
-    this.model.update(dt, v.car, pose.x, pose.y, pose.z, pose.yaw, road.tx * road.grade, road.tz * road.grade);
+    this.model.update(dt, v.car, pose.x, pose.y, pose.z, pose.yaw, v.slope.x, v.slope.z);
     const { root } = this.model;
     root.updateMatrixWorld(true);
     this.beams.position.copy(root.position);
@@ -117,7 +116,7 @@ export class CarView {
     const jump = damage.wear - this.worn;
     this.worn = damage.wear;
     this.shed = lost.at(-1)?.name ?? null;
-    for (const p of lost) this.fx.debris.drop(p, vx, vz, v.s);
+    for (const p of lost) this.fx.debris.drop(p, vx, vz, v);
     if (jump < 0.03) return;
     const d = damage.dents.at(-1)!;
     const at = this.at(d.x, 0.5, d.z);

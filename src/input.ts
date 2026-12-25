@@ -1,6 +1,6 @@
 import type { CarInput } from './sim/car';
 
-export type Command = 'reset' | 'restart' | 'pause' | 'tuning' | 'mute' | 'garage' | 'left' | 'right' | 'any';
+export type Command = 'reset' | 'restart' | 'pause' | 'tuning' | 'mute' | 'menu' | 'up' | 'down' | 'left' | 'right' | 'ok';
 
 const DRIVE_KEYS: Record<string, 'left' | 'right' | 'up' | 'down' | 'handbrake'> = {
   KeyA: 'left',
@@ -24,6 +24,7 @@ export class Input {
   private readonly onCommand: (c: Command) => void;
   private resetHeld = -1;
   private padButtons: boolean[] = [];
+  private lean: 'up' | 'down' | 'left' | 'right' | null = null;
 
   constructor(onCommand: (c: Command) => void) {
     this.onCommand = onCommand;
@@ -46,17 +47,20 @@ export class Input {
       e.preventDefault();
       this.down.add(e.code);
       if (e.repeat) return;
-      const side = DRIVE_KEYS[e.code];
-      this.onCommand(side === 'left' || side === 'right' ? side : 'any');
+      const way = DRIVE_KEYS[e.code];
+      this.onCommand(way === 'handbrake' ? 'ok' : way);
       return;
     }
     if (e.repeat) return;
     if (e.code === 'KeyR') this.resetHeld = 0;
     else if (e.code === 'KeyP' || e.code === 'Escape') this.onCommand('pause');
     else if (e.code === 'KeyT') this.onCommand('tuning');
-    else if (e.code === 'KeyC') this.onCommand('garage');
+    else if (e.code === 'KeyC') this.onCommand('menu');
     else if (e.code === 'KeyM') this.onCommand('mute');
-    else if (e.code === 'Enter') this.onCommand('any');
+    else if (e.code === 'Enter') {
+      e.preventDefault();
+      this.onCommand('ok');
+    }
   }
 
   /** A tap puts the car back on the road; holding restarts the run. */
@@ -102,10 +106,17 @@ export class Input {
     const was = this.padButtons;
     const now = pad.buttons.map((b) => b.pressed);
     const pressedNow = (i: number): boolean => now[i] && !was[i];
-    if (pressedNow(14)) this.onCommand('left');
+    const y = pad.axes[1] ?? 0;
+    // The stick also moves through menus, one step per push.
+    const lean = Math.max(Math.abs(x), Math.abs(y)) < 0.6 ? null : Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : y < 0 ? 'up' : 'down';
+    if (lean && lean !== this.lean) this.onCommand(lean);
+    this.lean = lean;
+    if (pressedNow(12)) this.onCommand('up');
+    else if (pressedNow(13)) this.onCommand('down');
+    else if (pressedNow(14)) this.onCommand('left');
     else if (pressedNow(15)) this.onCommand('right');
-    else if (pressedNow(8)) this.onCommand('garage');
-    else if (now.some((b, i) => b && !was[i])) this.onCommand('any');
+    else if (pressedNow(8)) this.onCommand('menu');
+    else if (pressedNow(0)) this.onCommand('ok');
     if (now[3] && !was[3]) this.resetHeld = 0;
     if (!now[3] && was[3]) this.releaseReset();
     if (now[9] && !was[9]) this.onCommand('pause');

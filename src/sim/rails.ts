@@ -1,8 +1,5 @@
 import type { Car } from './car';
-import type { Track, TrackPosition } from './track';
-
-/** Clear road kept between the barriers across each end of the pass. */
-const END_GAP = 5;
+import type { Footing, Place, Wall } from './place';
 
 export interface RailContact {
   touching: boolean;
@@ -18,6 +15,8 @@ export interface RailContact {
   rub: number;
 }
 
+const probe: Wall = { depth: 0, nx: 0, nz: 0 };
+
 function wrap(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
@@ -28,7 +27,7 @@ function wrap(a: number): number {
  * square one bounces back. The car is always moved fully clear, so it cannot
  * sink into or pass through the rail.
  */
-export function collideWithRails(car: Car, track: Track, hint: number, dt: number): RailContact {
+export function collideWithRails(car: Car, place: Place, from: Footing, dt: number): RailContact {
   const s = car.state;
   const t = car.tuning;
   const { halfLength, halfWidth } = car.chassis;
@@ -47,25 +46,13 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
       const l = c % 2 === 0 ? halfWidth : -halfWidth;
       const cx = f * sin + l * cos;
       const cz = f * cos - l * sin;
-      const at: TrackPosition = track.locate(s.x + cx, s.z + cz, hint);
-      const road = track.at(at.s);
-      const side = Math.abs(at.offset) - track.railAt(at.s, Math.sign(at.offset));
-      if (side > depth) {
-        const inward = -Math.sign(at.offset);
-        depth = side;
+      const wall = place.wall(s.x + cx, s.z + cz, from, probe);
+      if (wall.depth > depth) {
+        depth = wall.depth;
         px = cx;
         pz = cz;
-        nx = inward * road.tz;
-        nz = inward * -road.tx;
-      }
-      const end = at.s < END_GAP ? END_GAP - at.s : END_GAP - (track.length - at.s);
-      if (end > depth) {
-        const dir = at.s < END_GAP ? 1 : -1;
-        depth = end;
-        px = cx;
-        pz = cz;
-        nx = dir * road.tx;
-        nz = dir * road.tz;
+        nx = wall.nx;
+        nz = wall.nz;
       }
     }
     if (depth <= 0) break;
@@ -102,9 +89,9 @@ export function collideWithRails(car: Car, track: Track, hint: number, dt: numbe
 
   if (contact.touching) {
     // Ease the car round to run along the rail instead of digging its nose in.
-    const at = track.locate(s.x, s.z, hint);
-    const road = track.at(at.s);
-    let error = wrap(Math.atan2(road.tx, road.tz) - s.yaw);
+    probe.nx = contact.nx;
+    probe.nz = contact.nz;
+    let error = wrap(place.along(s.x, s.z, from, probe) - s.yaw);
     if (Math.abs(error) > Math.PI * 0.6) error = wrap(error + Math.PI);
     const pressing = Math.min(1, car.out.speed / 3 + car.out.throttle);
     s.yawRate += t.railStraighten * error * pressing * dt * 10;

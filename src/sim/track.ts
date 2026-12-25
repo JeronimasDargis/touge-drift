@@ -1,107 +1,8 @@
-import type { Slope } from './car';
+import type { PassMap, SectionKind } from '../maps/spec';
+import type { Footing, Line, LinePoint, LinePosition, Place, Wall } from './place';
 
-/** Tarmac half width and where the guardrail stands, from the centre line. */
-export const ROAD_HALF = 4.6;
-export const RAIL_OFFSET = 5.9;
 /** Spacing of the centre line samples, m. */
 export const DS = 1;
-
-export type SectionKind = 'straight' | 'sweeper' | 'hairpin';
-
-interface Section {
-  kind: SectionKind;
-  length: number;
-  /** Positive bends left, negative bends right. Radians per metre. */
-  curvature: number;
-  /** Rise per metre. Negative goes downhill. */
-  grade: number;
-}
-
-const straight = (length: number, grade: number): Section => ({
-  kind: 'straight',
-  length,
-  curvature: 0,
-  grade,
-});
-
-const bend = (degrees: number, radius: number, grade: number): Section => ({
-  kind: radius < 26 ? 'hairpin' : 'sweeper',
-  length: (Math.abs(degrees) * Math.PI * radius) / 180,
-  curvature: Math.sign(degrees) / radius,
-  grade,
-});
-
-/**
- * The pass, top to bottom. Degrees are positive to the left.
- * Opens with fast sweepers, drops through stacked hairpins, runs over a short
- * crest and finishes with a linked set of esses.
- */
-const PASS: Section[] = [
-  straight(95, -0.03),
-  bend(38, 75, -0.05),
-  straight(25, -0.06),
-  bend(-62, 58, -0.06),
-  straight(45, -0.07),
-  bend(30, 90, -0.07),
-  straight(35, -0.07),
-  bend(-172, 17.5, -0.045),
-  straight(55, -0.075),
-  bend(24, 70, -0.07),
-  bend(-24, 70, -0.07),
-  straight(35, -0.075),
-  bend(176, 17, -0.045),
-  straight(62, -0.075),
-  bend(-20, 85, -0.07),
-  straight(48, -0.075),
-  bend(-168, 18.5, -0.045),
-  straight(40, -0.07),
-  bend(38, 50, -0.06),
-  straight(18, -0.05),
-  bend(-46, 46, -0.05),
-  straight(30, -0.06),
-  bend(174, 18, -0.045),
-  straight(50, -0.05),
-  bend(40, 80, 0.0),
-  straight(60, 0.045),
-  bend(-55, 62, 0.03),
-  straight(40, -0.04),
-  bend(48, 42, -0.07),
-  bend(-64, 38, -0.07),
-  bend(58, 40, -0.07),
-  bend(-40, 48, -0.065),
-  straight(45, -0.07),
-  bend(-150, 20, -0.045),
-  straight(50, -0.07),
-  bend(70, 55, -0.06),
-  straight(60, -0.05),
-  bend(140, 22, -0.04),
-  straight(60, -0.05),
-  bend(-45, 80, -0.03),
-  straight(130, -0.01),
-];
-
-export interface TrackPoint {
-  x: number;
-  y: number;
-  z: number;
-  /** Unit direction of travel. Left is (tz, -tx). */
-  tx: number;
-  tz: number;
-  /** Positive bends left, 1/m. */
-  curvature: number;
-  /** Rise per metre. Negative goes downhill. */
-  grade: number;
-  /** Centre line to the edge of the tarmac, and to the guardrail away from lay-bys, m. */
-  halfWidth: number;
-  railOffset: number;
-}
-
-export interface TrackPosition {
-  /** Distance along the centre line, m. */
-  s: number;
-  /** Offset from the centre line, positive to the left. */
-  offset: number;
-}
 
 export interface Corner {
   kind: SectionKind;
@@ -118,6 +19,9 @@ export interface LayBy {
   side: number;
   corner: Corner;
 }
+
+/** Clear road kept between the barriers across each end of the pass. */
+const END_GAP = 5;
 
 /** How much further out the rail stands in a lay-by, m. */
 export const LAY_BY_DEPTH = 2.7;
@@ -139,7 +43,12 @@ function smooth(values: Float64Array, radius: number): Float64Array {
   return out;
 }
 
-export class Track {
+/** One road from a start to a finish, known by its centre line. */
+export class Track implements Place, Line {
+  readonly map: PassMap;
+  /** Centre line to the edge of the tarmac, and to the guardrail away from lay-bys, m. */
+  readonly half: number;
+  readonly rail: number;
   readonly count: number;
   readonly length: number;
   readonly x: Float64Array;
@@ -158,7 +67,11 @@ export class Track {
   readonly startS = 24;
   readonly finishS: number;
 
-  constructor(sections: Section[] = PASS) {
+  constructor(map: PassMap) {
+    this.map = map;
+    this.half = map.road.half;
+    this.rail = map.road.rail;
+    const { sections } = map;
     const total = sections.reduce((sum, p) => sum + p.length, 0);
     const n = Math.floor(total / DS) + 1;
     const rawCurve = new Float64Array(n);
@@ -209,7 +122,7 @@ export class Track {
   }
 
   /** The road at a distance along the pass, m. This is the one place to ask. */
-  at(s: number): TrackPoint {
+  at(s: number): LinePoint {
     const f = Math.min(Math.max(s / DS, 0), this.count - 1.0001);
     const i = Math.floor(f);
     const t = f - i;
@@ -223,8 +136,6 @@ export class Track {
       tz: Math.cos(h),
       curvature: mix(this.curvature),
       grade: mix(this.grade),
-      halfWidth: ROAD_HALF,
-      railOffset: RAIL_OFFSET,
     };
   }
 
@@ -234,16 +145,16 @@ export class Track {
       const from = Math.abs(s - l.s) - LAY_BY_HALF;
       if (from >= LAY_BY_TAPER || l.side !== side) continue;
       const t = Math.min(1, 1 - from / LAY_BY_TAPER);
-      return RAIL_OFFSET + LAY_BY_DEPTH * t * t * (3 - 2 * t);
+      return this.rail + LAY_BY_DEPTH * t * t * (3 - 2 * t);
     }
-    return RAIL_OFFSET;
+    return this.rail;
   }
 
   /**
    * Finds the nearest point on the centre line. With a hint, only the stretch
    * around it is searched, so a car can never jump to another leg of the pass.
    */
-  locate(x: number, z: number, hint?: number): TrackPosition {
+  locate(x: number, z: number, hint?: number): LinePosition {
     let lo = 0;
     let hi = this.count - 1;
     if (hint !== undefined) {
@@ -275,10 +186,60 @@ export class Track {
     };
   }
 
-  slopeAt(s: number, out: Slope): Slope {
-    const p = this.at(s);
-    out.x = p.tx * p.grade;
-    out.z = p.tz * p.grade;
+  stand(x: number, z: number, at: Footing): boolean {
+    const found = this.locate(x, z, at.s);
+    const p = this.at(found.s);
+    at.s = found.s;
+    at.offset = found.offset;
+    at.line = this;
+    at.y = p.y;
+    at.tx = p.tx;
+    at.tz = p.tz;
+    at.slope.x = p.tx * p.grade;
+    at.slope.z = p.tz * p.grade;
+    return Math.abs(at.offset) <= this.rail + LAY_BY_DEPTH + 1;
+  }
+
+  wall(x: number, z: number, from: Footing, out: Wall): Wall {
+    const at = this.locate(x, z, from.s);
+    const road = this.at(at.s);
+    const inward = -Math.sign(at.offset);
+    out.depth = Math.abs(at.offset) - this.railAt(at.s, -inward);
+    out.nx = inward * road.tz;
+    out.nz = inward * -road.tx;
+    // Solid barriers across the ends.
+    const top = at.s < END_GAP;
+    const end = top ? END_GAP - at.s : END_GAP - (this.length - at.s);
+    if (end > Math.max(out.depth, 0)) {
+      out.depth = end;
+      out.nx = (top ? 1 : -1) * road.tx;
+      out.nz = (top ? 1 : -1) * road.tz;
+    }
     return out;
+  }
+
+  along(x: number, z: number, from: Footing): number {
+    const road = this.at(this.locate(x, z, from.s).s);
+    return Math.atan2(road.tx, road.tz);
+  }
+
+  rescue(at: Footing): { line: Line; s: number } {
+    return { line: this, s: Number.isFinite(at.s) ? at.s : this.startS };
+  }
+
+  frame(x: number, z: number, from: Footing, back: number): { x: number; y: number; z: number } {
+    const at = this.locate(x, z, from.s - back);
+    const limit = this.rail + 0.35;
+    const over = at.offset - Math.min(Math.max(at.offset, -limit), limit);
+    const p = this.at(at.s);
+    return { x: x - p.tz * over, y: p.y, z: z + p.tx * over };
+  }
+
+  ahead(from: Footing, distance: number): { tx: number; tz: number } {
+    return this.at(from.s + distance);
+  }
+
+  progress(at: Footing): number {
+    return Math.min(1, Math.max(0, (at.s - this.startS) / (this.finishS - this.startS)));
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAIL_OFFSET, ROAD_HALF, type Track } from '../sim/track';
+import type { Track } from '../sim/track';
 import type { Ground } from './ground';
 import { clamp, faceted, glow, merge, noise, seeded, tinted, toon } from './toon';
 
@@ -97,6 +97,7 @@ function paint(color: number): THREE.MeshToonMaterial {
 }
 
 export function buildRoad(track: Track): THREE.Group {
+  const { half, rail } = track;
   const group = new THREE.Group();
   const end = track.length;
   const add = (g: THREE.BufferGeometry, m: THREE.Material): THREE.Mesh => {
@@ -106,15 +107,15 @@ export function buildRoad(track: Track): THREE.Group {
     return mesh;
   };
 
-  const edge = ROAD_HALF + 0.45;
+  const edge = half + 0.45;
   add(
     ribbon(track, 0, end, 1.5, () => [[edge, 0], [0, 0], [-edge, 0]], (s, o) => [o / 9, s / 9]),
     toon({ map: asphalt() }),
   );
   const verge = toon({ color: 0x55584f });
-  const out = (s: number, side: number): number => track.railAt(s, side) - RAIL_OFFSET;
-  add(ribbon(track, 0, end, 2, (s) => [[9.6 + out(s, 1), -1.6], [7.4 + out(s, 1), -0.12], [edge, -0.01]]), verge);
-  add(ribbon(track, 0, end, 2, (s) => [[-edge, -0.01], [-7.4 - out(s, -1), -0.12], [-9.6 - out(s, -1), -1.6]]), verge);
+  const out = (s: number, side: number): number => track.railAt(s, side) - rail;
+  add(ribbon(track, 0, end, 2, (s) => [[rail + 3.7 + out(s, 1), -1.6], [rail + 1.5 + out(s, 1), -0.12], [edge, -0.01]]), verge);
+  add(ribbon(track, 0, end, 2, (s) => [[-edge, -0.01], [-rail - 1.5 - out(s, -1), -0.12], [-rail - 3.7 - out(s, -1), -1.6]]), verge);
 
   // Lay-bys: a patch of older tarmac out to the rail, with a painted bay.
   const patch = toon({ color: 0x6d7080, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -122,13 +123,13 @@ export function buildRoad(track: Track): THREE.Group {
   for (const { s: mid, side } of track.layBys) {
     const across = (a: number, b: number, y: number): Profile => (side > 0 ? [[b, y], [a, y]] : [[-a, y], [-b, y]]);
     add(ribbon(track, mid - 12, mid + 12, 1, (s) => across(edge - 0.02, Math.max(edge, track.railAt(s, side) - 0.12), 0.008)), patch);
-    for (const s of [mid - 3.2, mid + 3.2]) bays.push(ribbon(track, s - 0.06, s + 0.06, 0.12, () => across(6.1, 8.2, 0.02)));
+    for (const s of [mid - 3.2, mid + 3.2]) bays.push(ribbon(track, s - 0.06, s + 0.06, 0.12, () => across(rail + 0.2, rail + 2.3, 0.02)));
   }
 
   // Markings: white edges, broken white centre, solid amber through bends.
   const strip = (from: number, to: number, at: number, width: number): THREE.BufferGeometry =>
     ribbon(track, from, to, 1.5, () => [[at + width / 2, 0.012], [at - width / 2, 0.012]]);
-  const white = [...bays, strip(0, end, ROAD_HALF - 0.15, 0.16), strip(0, end, 0.15 - ROAD_HALF, 0.16)];
+  const white = [...bays, strip(0, end, half - 0.15, 0.16), strip(0, end, 0.15 - half, 0.16)];
   const amber: THREE.BufferGeometry[] = [];
   let run = -1;
   for (let s = 0; s < end; s += 4) {
@@ -169,7 +170,7 @@ export function buildRoad(track: Track): THREE.Group {
     );
     for (let i = 0; i < 6; i++) {
       const at = c.start - 28 + i * 3;
-      bars.push(ribbon(track, at, at + 0.5, 0.5, () => [[ROAD_HALF - 0.4, 0.012], [0.4 - ROAD_HALF, 0.012]]));
+      bars.push(ribbon(track, at, at + 0.5, 0.5, () => [[half - 0.4, 0.012], [0.4 - half, 0.012]]));
     }
   }
   add(merge(bars, ['position', 'normal']), paint(0xd8604a));
@@ -186,8 +187,8 @@ export function buildRoad(track: Track): THREE.Group {
   chequered.map = checks;
   for (const s of [track.startS + 6, track.finishS]) {
     add(
-      ribbon(track, s, s + 2.2, 1.1, () => [[ROAD_HALF, 0.013], [-ROAD_HALF, 0.013]], (at, o) => [
-        o / (2 * ROAD_HALF) + 0.5,
+      ribbon(track, s, s + 2.2, 1.1, () => [[half, 0.013], [-half, 0.013]], (at, o) => [
+        o / (2 * half) + 0.5,
         (at - s) / 2.2,
       ]),
       chequered,

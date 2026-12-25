@@ -19,6 +19,7 @@ export const GRID = 1.9;
  * lifting on the straights, and waiting if the player is far behind.
  */
 export class Rival extends Vehicle {
+  private readonly track: Track;
   readonly spec: CarSpec;
   readonly pilot: Autopilot;
   /** Metres ahead of the player, negative behind. */
@@ -31,7 +32,8 @@ export class Rival extends Vehicle {
   private lost = 0;
 
   constructor(track: Track, spec: CarSpec) {
-    super(track, defaultTuning(spec.tuning), spec);
+    super(track, track, defaultTuning(spec.tuning), spec);
+    this.track = track;
     this.spec = spec;
     this.torque = this.car.tuning.engineTorque;
     this.pilot = new Autopilot(spec.pilot);

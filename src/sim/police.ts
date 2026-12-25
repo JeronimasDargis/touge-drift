@@ -3,13 +3,13 @@ import { Autopilot } from './autopilot';
 import { NO_INPUT, type CarInput } from './car';
 import type { Run } from './run';
 import type { LayBy, Track } from './track';
-import { LAY_BY_DEPTH, RAIL_OFFSET } from './track';
+import { LAY_BY_DEPTH } from './track';
 import { giveWay } from './traffic';
 import { defaultTuning, type Tuning } from './tuning';
 import { Vehicle } from './vehicle';
 
-/** Where a parked patrol car sits, from the centre line. Fully off the road. */
-const BAY = RAIL_OFFSET + LAY_BY_DEPTH - 1.25;
+/** Where a parked patrol car sits, in from the lay-by's rail. Fully off the road. */
+const BAY = LAY_BY_DEPTH - 1.25;
 /** How long a slide must last to be noticed, s. A twitch is not a drift. */
 const NOTICE = 0.25;
 /** A patrol car caught behind other traffic still sets off after this, s. */
@@ -35,6 +35,7 @@ export class Patrol extends Vehicle {
   bay: LayBy;
   private readonly pilot: Autopilot;
   private readonly torque: number;
+  private readonly rail: number;
   /** Still making up the ground lost to a standing start. */
   sprinting = false;
   private ran = 0;
@@ -43,10 +44,11 @@ export class Patrol extends Vehicle {
   private stuck = 0;
 
   constructor(track: Track, spec: CarSpec, bay: LayBy) {
-    super(track, defaultTuning(spec.tuning), spec);
+    super(track, track, defaultTuning(spec.tuning), spec);
     this.pilot = new Autopilot(spec.pilot);
     this.torque = this.car.tuning.engineTorque;
     this.bay = bay;
+    this.rail = track.rail;
   }
 
   park(bay: LayBy): void {
@@ -59,7 +61,7 @@ export class Patrol extends Vehicle {
     this.stuck = 0;
     this.pilot.reset();
     this.pilot.line = 0;
-    this.placeAt(bay.s, bay.side * BAY);
+    this.placeAt(bay.s, bay.side * (this.rail + BAY));
   }
 
   think(dt: number, player: Vehicle, others: readonly Vehicle[], tuning: Tuning): CarInput {

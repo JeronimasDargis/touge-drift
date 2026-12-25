@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import type { Track } from '../sim/track';
-import { RAIL_OFFSET } from '../sim/track';
+import type { Footing, Place, Wall } from '../sim/place';
 import type { Panel } from './bodywork';
-import { clamp, toon } from './toon';
+import { toon } from './toon';
 
 const G = 11;
 const SHARDS = 90;
@@ -12,8 +11,8 @@ interface Loose {
   panel: Panel;
   velocity: THREE.Vector3;
   spin: THREE.Vector3;
-  /** Distance along the pass, as a hint for finding the ground. */
-  s: number;
+  /** The ground it is over. */
+  at: Footing;
   still: boolean;
 }
 
@@ -26,7 +25,9 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export class Debris {
   private readonly scene: THREE.Scene;
-  private readonly track: Track;
+  /** Set whenever the map changes. */
+  place!: Place;
+  private readonly wall: Wall = { depth: 0, nx: 0, nz: 0 };
   private readonly loose: Loose[] = [];
   private readonly shards: THREE.InstancedMesh;
   private readonly at = new Float32Array(SHARDS * 3);
@@ -45,9 +46,8 @@ export class Debris {
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly none = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  constructor(scene: THREE.Scene, track: Track) {
+  constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.track = track;
     // A bent chip rather than a cube, so it catches the light as it turns.
     const g = new THREE.TetrahedronGeometry(0.085);
     g.scale(1.3, 0.5, 1);
@@ -67,7 +67,7 @@ export class Debris {
   }
 
   /** Takes a panel off its car and sends it on its way. */
-  drop(panel: Panel, vx: number, vz: number, s: number): void {
+  drop(panel: Panel, vx: number, vz: number, from: Footing): void {
     const { group, mesh, middle } = panel;
     // From here on it turns about its own middle.
     group.updateWorldMatrix(true, true);
@@ -79,7 +79,7 @@ export class Debris {
       panel,
       velocity: new THREE.Vector3(vx * 0.72 + out(3), 2.2 + Math.random() * 1.8, vz * 0.72 + out(3)),
       spin: new THREE.Vector3(out(9), out(7), out(9)),
-      s,
+      at: { line: from.line, s: from.s, offset: from.offset, y: from.y, tx: from.tx, tz: from.tz, slope: { ...from.slope } },
       still: false,
     });
   }
@@ -135,18 +135,17 @@ export class Debris {
     const speed = spin.length();
     if (speed > 1e-3) quaternion.premultiply(this.q.setFromAxisAngle(this.v.copy(spin).divideScalar(speed), speed * dt));
 
-    const at = this.track.locate(position.x, position.z, p.s);
-    p.s = at.s;
-    const road = this.track.at(at.s);
+    const road = p.at;
+    this.place.stand(position.x, position.z, road);
     // The rail keeps it on the road, like everything else.
-    const wall = Math.min(this.track.railAt(at.s, Math.sign(at.offset)), RAIL_OFFSET + 3) - 0.5;
-    const over = at.offset - clamp(at.offset, -wall, wall);
-    if (over !== 0) {
-      position.x -= road.tz * over;
-      position.z += road.tx * over;
-      const out = v.x * road.tz - v.z * road.tx;
-      v.x -= road.tz * out * 1.3;
-      v.z += road.tx * out * 1.3;
+    const wall = this.place.wall(position.x, position.z, road, this.wall);
+    const over = wall.depth + 0.5;
+    if (over > 0) {
+      position.x += wall.nx * over;
+      position.z += wall.nz * over;
+      const out = Math.min(0, v.x * wall.nx + v.z * wall.nz);
+      v.x -= wall.nx * out * 1.3;
+      v.z -= wall.nz * out * 1.3;
     }
 
     if (position.y > road.y + 0.06) return;
@@ -158,7 +157,7 @@ export class Debris {
     v.z *= slow;
     spin.multiplyScalar(fell > 1.2 ? 0.6 : Math.exp(-dt * 6));
     // Settle flat on whichever face is nearer the road.
-    this.n.set(-road.tx * road.grade, 1, -road.tz * road.grade).normalize();
+    this.n.set(-road.slope.x, 1, -road.slope.z).normalize();
     this.v.copy(p.panel.flat).applyQuaternion(quaternion);
     if (this.v.dot(UP) < 0) this.v.negate();
     this.q.setFromUnitVectors(this.v, this.n);
