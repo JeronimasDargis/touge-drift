@@ -91,6 +91,11 @@ export class Game {
   private flash = 0;
   private pixelRatio = Math.min(devicePixelRatio, 1.6);
   private slowFrames = 0;
+  /** A lower resolution being tried out, against the one before it. */
+  private trial: { ratio: number; ms: number; frames: number } | null = null;
+  /** Frames to leave the resolution alone, and how long that lasts next time. */
+  private hold = 0;
+  private patience = 1800;
   private panelTimer = 0;
   private readonly tmp = new THREE.Vector3();
 
@@ -355,13 +360,41 @@ export class Game {
     this.scrapes.sent();
   }
 
-  /** Lowers the drawing resolution a notch if the machine cannot keep up. */
+  /** The middle one of the last 45 frame times, ms. */
+  private typical(): number {
+    return this.frames.slice(-45).sort((a, b) => a - b)[22] ?? 0;
+  }
+
+  /**
+   * Lowers the drawing resolution a notch if the machine cannot keep up, and
+   * puts it back if that made no difference: browsers hold the frame rate down
+   * to save a low battery, and a blurred picture would not help.
+   */
   private adapt(ms: number): void {
     if (ms > 100) return;
+    const { trial } = this;
+    if (trial) {
+      trial.frames++;
+      // The first few after a change are always slow.
+      if (trial.frames < 80) return;
+      if (this.typical() > trial.ms * 0.93) {
+        this.pixelRatio = trial.ratio;
+        this.resize();
+        this.patience *= 2;
+        this.hold = this.patience;
+      }
+      this.trial = null;
+      this.slowFrames = 0;
+      return;
+    }
+    if (this.hold > 0) {
+      this.hold--;
+      return;
+    }
     this.slowFrames = ms > 21 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 0.5);
     if (this.slowFrames > 45 && this.pixelRatio > 0.8) {
+      this.trial = { ratio: this.pixelRatio, ms: this.typical(), frames: 0 };
       this.pixelRatio = Math.max(0.8, this.pixelRatio * 0.82);
-      this.slowFrames = 0;
       this.resize();
     }
   }
