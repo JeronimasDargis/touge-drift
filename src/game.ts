@@ -17,6 +17,7 @@ import { InkPass } from './render/post';
 import { smoothstep } from './render/toon';
 import { World } from './render/world';
 import { Autopilot } from './sim/autopilot';
+import { City } from './sim/city';
 import { Patrol } from './sim/police';
 import { Run } from './sim/run';
 import { FIXED_DT } from './sim/stepper';
@@ -211,7 +212,8 @@ export class Game {
     this.me = this.views[index];
     this.them = [this.views[other], ...this.patrolViews];
     // The demo driver's standard habits were found in the Coupe.
-    this.pilot = this.demo ? new Autopilot(spec === COUPE && this.world.map === MAPS[0] ? {} : this.world.place.pilot(spec)) : null;
+    const { place } = this.world;
+    this.pilot = this.demo && !(place instanceof City) ? new Autopilot(spec === COUPE && this.world.map === MAPS[0] ? {} : place.pilot(spec)) : null;
     this.panel.bind(spec, tuning);
     this.sweep();
     this.flash = 0;
@@ -379,6 +381,8 @@ export class Game {
           hud.toast(`+${e.points.toLocaleString('en-GB')}`);
           this.sound.chime(0);
         }
+        // With no finish line, the best single drift is what counts.
+        if (this.world.map.kind === 'city') this.best(this.world.map, run.score.best);
       } else if (e.kind === 'lost') {
         if (e.points >= 100 && e.reason !== 'busted' && e.reason !== 'wrecked') hud.toast(e.reason === 'spin' ? 'Spun out, drift lost' : 'Hit the rail, drift lost', 'bad');
       } else if (e.kind === 'chase') {
@@ -438,7 +442,9 @@ export class Game {
     this.world.sky.position.copy(camera.position);
     this.world.update(this.clock);
 
-    this.moon.target.position.set(pose.x + run.tx * 14, pose.y, pose.z + run.tz * 14);
+    // Shadows are only worked out nearby, so lean that way: along the road, or where the camera looks.
+    const view = this.world.place instanceof City ? camera.getWorldDirection(tmp) : tmp.set(run.tx, 0, run.tz);
+    this.moon.target.position.set(pose.x + view.x * 14, pose.y, pose.z + view.z * 14);
     this.moon.position.copy(this.moon.target.position).add(tmp.set(-46, 62, 58));
     this.moon.target.updateMatrixWorld();
 

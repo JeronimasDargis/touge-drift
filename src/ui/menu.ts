@@ -1,6 +1,7 @@
 import { CARS } from '../cars';
 import { MAPS } from '../maps';
 import type { MapSpec } from '../maps/spec';
+import { City } from '../sim/city';
 import { Track } from '../sim/track';
 import { defaultTuning } from '../sim/tuning';
 
@@ -11,27 +12,41 @@ const number = new Intl.NumberFormat('en-GB');
 const W = 120;
 const H = 92;
 
-/** The road from above, with a dot where it starts, and what to expect of it. */
+/** The road or streets from above, with a dot where it starts, and what to expect of it. */
 function preview(map: MapSpec): { svg: string; facts: string } {
-  const track = new Track(map);
-  const xs = Array.from(track.x);
-  const zs = Array.from(track.z);
+  const place = map.kind === 'city' ? new City(map) : new Track(map);
+  const lines = place instanceof City ? place.streets : [place];
+  const xs = lines.flatMap((l) => Array.from(l.x));
+  const zs = lines.flatMap((l) => Array.from(l.z));
   const x0 = Math.min(...xs);
   const z0 = Math.min(...zs);
   const wide = Math.max(...xs) - x0;
   const tall = Math.max(...zs) - z0;
   const scale = Math.min((W - 14) / wide, (H - 14) / tall);
   // Seen from above, x runs to the left when z runs up the page.
-  const at = (i: number): string =>
-    `${(W / 2 - (xs[i] - x0 - wide / 2) * scale).toFixed(1)} ${(H / 2 - (zs[i] - z0 - tall / 2) * scale).toFixed(1)}`;
-  const points = xs.map((_, i) => i).filter((i) => i % 6 === 0 || i === xs.length - 1);
-  const line = `M${points.map(at).join('L')}`;
-  const [cx, cy] = at(track.startS).split(' ');
-  const drop = Math.round(track.y[0] - track.y[track.count - 1]);
-  const hairpins = track.corners.filter((c) => c.kind === 'hairpin').length;
+  const at = (x: number, z: number): string => `${(W / 2 - (x - x0 - wide / 2) * scale).toFixed(1)} ${(H / 2 - (z - z0 - tall / 2) * scale).toFixed(1)}`;
+  const { line, s } = place.start;
+  const [cx, cy] = at(line.at(s).x, line.at(s).z).split(' ');
+  const dot = `<circle cx="${cx}" cy="${cy}" r="4.5"/>`;
+  const draw = (paths: string): string => `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${paths}${dot}</svg>`;
+  const trace = (l: { x: ArrayLike<number>; z: ArrayLike<number> }, every: number): string => {
+    const points = Array.from(l.x, (_, i) => i).filter((i) => i % every === 0 || i === l.x.length - 1);
+    return `M${points.map((i) => at(l.x[i], l.z[i])).join('L')}`;
+  };
+  const km = (m: number): string => `${(m / 1000).toFixed(1)} km`;
+  if (place instanceof City) {
+    const streets = place.streets.filter((k) => k.spec.kind !== 'lane');
+    return {
+      svg: draw(streets.map((k) => `<path d="${trace(k, 8)}${k.loop ? 'Z' : ''}" class="road" style="stroke-width:${(k.half * 0.3).toFixed(1)}"/>`).join('')),
+      facts: `${km(streets.reduce((sum, k) => sum + k.length, 0))} of streets<br>No finish line`,
+    };
+  }
+  const path = trace(place, 6);
+  const drop = Math.round(place.y[0] - place.y[place.count - 1]);
+  const hairpins = place.corners.filter((c) => c.kind === 'hairpin').length;
   return {
-    svg: `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${line}" class="bed"/><path d="${line}" class="road"/><circle cx="${cx}" cy="${cy}" r="4.5"/></svg>`,
-    facts: `${(track.length / 1000).toFixed(1)} km, ${drop} m drop<br>${hairpins} hairpins`,
+    svg: draw(`<path d="${path}" class="bed"/><path d="${path}" class="road"/>`),
+    facts: `${km(place.length)}, ${drop} m drop<br>${hairpins} hairpin${hairpins === 1 ? '' : 's'}`,
   };
 }
 
@@ -95,7 +110,7 @@ export class Menu {
   show(best: (map: MapSpec) => number): void {
     for (const m of MAPS) {
       const score = best(m);
-      this.el.querySelector(`[data-best="${m.id}"]`)!.textContent = score > 0 ? `Best ${number.format(score)}` : '';
+      this.el.querySelector(`[data-best="${m.id}"]`)!.textContent = score > 0 ? `Best ${m.kind === 'city' ? 'drift ' : ''}${number.format(score)}` : '';
     }
     this.el.hidden = false;
     this.mark();

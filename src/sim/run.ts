@@ -2,8 +2,9 @@ import { COUPE } from '../cars/coupe';
 import type { CarSpec } from '../cars/spec';
 import { NO_INPUT, type CarInput } from './car';
 import { collideCars, type CarContact } from './contact';
-import { Police, type PoliceEvent } from './police';
-import { GRID, Rival } from './rival';
+import { City } from './city';
+import { RoadPolice, type Police, type PoliceEvent } from './police';
+import { GRID, RoadRival, type Rival } from './rival';
 import { DriftScore, type ScoreEvent } from './score';
 import { FixedStepper } from './stepper';
 import type { Track } from './track';
@@ -30,13 +31,12 @@ export type RunEvent =
 export interface RunOptions {
   /** The car the rival drives. Leave out to run alone. */
   rival?: CarSpec;
-  /** Patrol cars to park along the pass, and where their luck comes from. */
+  /** Patrol cars to post, and where their luck comes from. */
   police?: { spec: CarSpec; count: number; random?: () => number };
 }
 
-/** One trip down the pass: the player's car, everyone else, clock and score. */
+/** One trip out: the player's car, everyone else, clock and score. */
 export class Run extends Vehicle {
-  readonly track: Track;
   readonly stepper = new FixedStepper();
   readonly score = new DriftScore();
   readonly rival: Rival | null;
@@ -53,12 +53,16 @@ export class Run extends Vehicle {
   /** Time spent rolling with a dead engine, s, or -1. */
   private rolling = -1;
 
-  constructor(track: Track, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
-    super(track, track, tuning, spec);
-    this.track = track;
-    this.rival = options.rival ? new Rival(track, options.rival) : null;
-    const { police } = options;
-    this.police = police ? new Police(track, police.spec, police.count, police.random) : null;
+  constructor(place: Track | City, tuning: Tuning, spec: CarSpec = COUPE, options: RunOptions = {}) {
+    super(place, place.start.line, tuning, spec);
+    const { rival, police } = options;
+    if (place instanceof City) {
+      this.rival = null;
+      this.police = null;
+    } else {
+      this.rival = rival ? new RoadRival(place, rival) : null;
+      this.police = police ? new RoadPolice(place, police.spec, police.count, police.random) : null;
+    }
     if (this.rival) this.others.push(this.rival);
     if (this.police) this.others.push(...this.police.patrols);
     this.restart();
@@ -69,7 +73,7 @@ export class Run extends Vehicle {
     return this.finished || this.busted || this.wrecked;
   }
 
-  /** Back to the top with a clean slate and a repaired car. */
+  /** Back to the start with a clean slate and a repaired car. */
   restart(): void {
     this.damage.repair();
     this.wrecked = false;
@@ -80,19 +84,19 @@ export class Run extends Vehicle {
     this.finished = false;
     this.busted = false;
     this.events.length = 0;
-    this.placeAt(this.track.startS, this.rival ? -GRID : 0);
+    const { line, s } = this.place.start;
+    this.line = line;
+    this.placeAt(s, this.rival ? -GRID : 0);
     this.rival?.restart();
     this.police?.restart();
   }
 
-  /** Back on the road, pointing down the pass. The clock keeps going, and nothing is mended. */
+  /** Back on the road, pointing the way it goes. The clock keeps going, and nothing is mended. */
   recover(): void {
     this.score.lose('rail');
-    const s = Math.min(Math.max(this.s, this.track.startS), this.track.length - 12);
-    // The centre line, unless somebody is standing on it.
-    const room = (offset: number): number =>
-      Math.min(3, ...this.others.map((o) => Math.hypot((o.s - s) / 2.4, o.offset - offset)));
-    this.placeAt(s, [0, 2.6, -2.6].reduce((best, o) => (room(o) > room(best) + 0.2 ? o : best)));
+    const { line, s, offset, back } = this.place.recover(this, this.others);
+    this.line = line;
+    this.placeAt(s, offset, back);
   }
 
   advance(frameTime: number, read: () => CarInput): void {
@@ -155,7 +159,7 @@ export class Run extends Vehicle {
     if (news?.kind === 'busted') {
       this.push(this.score.lose('busted'));
       this.busted = true;
-    } else if (this.s >= this.track.finishS) {
+    } else if (this.place.finished(this)) {
       this.push(this.score.bank());
       this.police?.end();
       this.finished = true;

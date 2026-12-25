@@ -272,6 +272,22 @@ export class Track implements Place, Line {
     return this.at(from.s + distance);
   }
 
+  get start(): { line: Line; s: number } {
+    return { line: this, s: this.startS };
+  }
+
+  recover(car: Footing, others: readonly Footing[]): { line: Line; s: number; offset: number; back: boolean } {
+    const s = Math.min(Math.max(car.s, this.startS), this.length - 12);
+    // The centre line, unless somebody is standing on it.
+    const room = (offset: number): number => Math.min(3, ...others.map((o) => Math.hypot((o.s - s) / 2.4, o.offset - offset)));
+    const offset = [0, 2.6, -2.6].reduce((best, o) => (room(o) > room(best) + 0.2 ? o : best));
+    return { line: this, s, offset, back: false };
+  }
+
+  finished(at: Footing): boolean {
+    return at.s >= this.finishS;
+  }
+
   progress(at: Footing): number {
     return Math.min(1, Math.max(0, (at.s - this.startS) / (this.finishS - this.startS)));
   }

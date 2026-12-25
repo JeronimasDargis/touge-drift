@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Line } from '../sim/place';
 import type { Track } from '../sim/track';
 import type { Ground } from './ground';
 import { clamp, faceted, glow, merge, noise, seeded, tinted, toon } from './toon';
@@ -8,7 +9,7 @@ type Profile = readonly [number, number][];
 
 /** Sweeps a cross-section, listed left to right, along part of the road. */
 export function ribbon(
-  track: Track,
+  track: Line,
   from: number,
   to: number,
   step: number,
@@ -55,7 +56,7 @@ function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
   return t;
 }
 
-function asphalt(): THREE.Texture {
+export function asphalt(): THREE.Texture {
   const random = seeded(4);
   const t = canvas(512, 512, (c) => {
     c.fillStyle = '#787b88';
@@ -92,7 +93,7 @@ function asphalt(): THREE.Texture {
   return t;
 }
 
-function paint(color: number): THREE.MeshToonMaterial {
+export function paint(color: number): THREE.MeshToonMaterial {
   return toon({ color, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 }
 

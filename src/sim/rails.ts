@@ -15,6 +15,9 @@ export interface RailContact {
   rub: number;
 }
 
+/** Points round a car: its corners, then along its sides, nose and tail. */
+const POINTS = [[1, 1], [1, -1], [-1, 1], [-1, -1], [0.35, 1], [0.35, -1], [-0.35, 1], [-0.35, -1], [1, 0], [-1, 0]];
+
 const probe: Wall = { depth: 0, nx: 0, nz: 0 };
 
 function wrap(a: number): number {
@@ -41,9 +44,10 @@ export function collideWithRails(car: Car, place: Place, from: Footing, dt: numb
     let nz = 0;
     const sin = Math.sin(s.yaw);
     const cos = Math.cos(s.yaw);
-    for (let c = 0; c < 4; c++) {
-      const f = c < 2 ? halfLength : -halfLength;
-      const l = c % 2 === 0 ? halfWidth : -halfWidth;
+    for (let c = 0; c < (place.solid ? 10 : 4); c++) {
+      const [along, across] = POINTS[c];
+      const f = along * halfLength;
+      const l = across * halfWidth;
       const cx = f * sin + l * cos;
       const cz = f * cos - l * sin;
       const wall = place.wall(s.x + cx, s.z + cz, from, probe);

@@ -1,6 +1,6 @@
 # Touge Drift
 
-A downhill drift game for the browser: two 1980s-style cars, a rival to chase, patrol cars to lose and Japanese mountain roads at night, drawn like a cel-shaded cartoon. Built with Three.js and TypeScript, with its own small car model.
+A downhill drift game for the browser: two 1980s-style cars, a rival to chase, patrol cars to lose, Japanese mountain roads at night and a harbour city to roam, drawn like a cel-shaded cartoon. Built with Three.js and TypeScript, with its own small car model.
 
 ## Run it
 
@@ -18,7 +18,7 @@ Open the address it prints, normally http://localhost:5173. In Conductor, use th
 | `npm run dev` | Starts the game with live reload |
 | `npm run build` | Checks types and builds to `dist` |
 | `npm run preview` | Serves the build |
-| `npm test` | Runs the car, map, guardrail, score, rival, police and damage tests |
+| `npm test` | Runs the car, map, city, guardrail, score, rival, police and damage tests |
 
 ## Controls
 
@@ -45,7 +45,17 @@ Choose a map and a car in the main menu, then press Enter. The game remembers bo
 - **Kurosugi Drop:** 1.4 km. A narrower, steeper road through a cedar forest: nine hairpins in two tight stacks, with a row of shrine gates between them.
 - **Mizuhane Shore:** 2.2 km. A wide, fast road round a lake, made for long slides at speed, with a curving tunnel, an arch bridge and one slow bend.
 
-Each map is one data file in `src/maps`: its road as a list of straights and bends, plus its colours, trees and roadside objects. A map can also carry its own driving habits for the rival, where the usual ones would not slide. To add one, copy a file, change it and list it in `src/maps/index.ts`. The tests then check that it never crosses itself, that its rails have no gaps, and that both cars can drive it from top to bottom.
+- **Akarigaura:** 6.7 km of streets, free roam. See below.
+
+Each pass is one data file in `src/maps`: its road as a list of straights and bends, plus its colours, trees and roadside objects. A map can also carry its own driving habits for the rival, where the usual ones would not slide. To add one, copy a file, change it and list it in `src/maps/index.ts`. The tests then check that it never crosses itself, that its rails have no gaps, and that both cars can drive it from top to bottom.
+
+### The city
+
+Akarigaura is a small harbour city with no finish line. A fast ring road goes round it and a flyover crosses it. Inside are two wide avenues that meet at a roundabout with a great paper lantern, tight blocks to the south-west, winding streets to the east, a hill to the north, a car park and the docks. The last two are open ground for long slides.
+
+The map at the top right turns with the car, so up is always where you are pointing, and it names the street you are on. Tapping R puts you back on the nearest street. As a run has no end here, the menu keeps your best single drift instead of a best score, and it counts even if you wreck the car later. The rival and the police are not in the city yet.
+
+The city is also one data file, `src/maps/akarigaura.ts`: streets as lists of corners with a width, open yards with solid blocks in them, and the hill. Streets join wherever they meet or cross. The walls, kerbs, railings, pavements and road markings are all worked out from that one shape, so what you see is what you hit.
 
 ## The two cars
 
@@ -118,16 +128,17 @@ Damage is kept by the simulation as overall wear, eight body areas and a list of
 | Path | Contents |
 | --- | --- |
 | `src/maps` | One data file per map |
-| `src/sim` | Car, tyres, track, guardrails, contact, damage, rival, police, score and run. No drawing, so it runs in tests |
+| `src/sim` | Car, tyres, track, city streets, guardrails, contact, damage, rival, police, score and run. No drawing, so it runs in tests |
 | `src/cars` | One data file per car: gearing, size, tuning changes and body shape |
 | `src/render` | One `World` per map (freed when you leave it), road, mountain, sky, car models with their bodywork and lights, debris, camera, effects and the ink pass |
-| `src/ui`, `src/audio.ts`, `src/input.ts` | HUD, tuning panel, sound and controls |
+| `src/render/city` | The city's streets, buildings, signs, lights and docks |
+| `src/ui`, `src/audio.ts`, `src/input.ts` | HUD, main menu, street map, tuning panel, sound and controls |
 
 - **Several cars:** each `Car` keeps its own state and takes a plain `{ steer, throttle, brake, handbrake }` input. Nothing is shared between them.
 - **Another car:** write a `CarSpec` next to `src/cars/coupe.ts` and add it to the list in `src/cars/index.ts`. Its `pilot` values teach the scripted driver how to handle it, and its `door` says where the bodywork is cut.
 - **The road:** `track.at(s)` gives position, direction, curvature, gradient and width at any distance along the pass, `track.locate(x, z)` goes the other way, `track.corners` lists the bends and `track.layBys` lists the places a patrol car can park.
 
-Adding `?demo` to the address lets a scripted driver take the wheel, and `?map=kurosugi&car=wren` picks a map and a car. `?debug` puts the running game on `window.touge` for scripted checks.
+Adding `?demo` to the address lets a scripted driver take the wheel on a pass, and `?map=kurosugi&car=wren` (or `?map=akarigaura`) picks a map and a car. `?debug` puts the running game on `window.touge` for scripted checks.
 
 ## Assets
 

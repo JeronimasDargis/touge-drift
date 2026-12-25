@@ -57,6 +57,8 @@ interface MapInfo {
   sign: string;
   blurb: string;
   scenery: Scenery;
+  /** Driving habits that suit this map better than each car's own, by car. The rival uses them. */
+  pilots?: Record<string, Partial<Gains>>;
 }
 
 /** A road from a start to a finish, given as a list of sections. */
@@ -71,8 +73,6 @@ export interface PassMap extends MapInfo {
   lamps: number[];
   /** Bends up to this radius get arrow boards, m. Hairpins only, if left out. */
   chevrons?: number;
-  /** Driving habits that suit this road better than each car's own, by car. The rival uses them. */
-  pilots?: Record<string, Partial<Gains>>;
   /** A lake along one side, 1 for left and -1 for right, and how far below the lowest road. */
   water?: { side: number; below: number };
   /** Shrine gates over the road, m. */
@@ -81,4 +81,37 @@ export interface PassMap extends MapInfo {
   lanterns?: number;
 }
 
-export type MapSpec = PassMap;
+export interface StreetSpec {
+  name: string;
+  /** Corners as [x, z], rounded to the `bend` radius. Ends join the nearest street. */
+  points: [number, number][];
+  /** Centre line to the kerb, m. */
+  half: number;
+  bend?: number;
+  loop?: boolean;
+  /** A lane is a way through a yard: it is planned along, but has no markings. */
+  kind?: 'street' | 'lane';
+  /** Raised on pillars: how high, and how long the ramps and the flat ends are, m. */
+  lift?: { height: number; ramp: number; flat: number };
+}
+
+/** An open space to drive about in, with things standing in it. */
+export interface YardSpec {
+  name: string;
+  x: [number, number];
+  z: [number, number];
+  /** Middle, half sizes and height of each solid thing. */
+  blocks: { x: number; z: number; hx: number; hz: number; height: number }[];
+}
+
+/** A network of streets with no start or finish. */
+export interface CityMap extends MapInfo {
+  kind: 'city';
+  streets: StreetSpec[];
+  yards: YardSpec[];
+  /** The ground rises northwards between two lines, m. */
+  hill: { from: number; to: number; height: number };
+  start: { street: string; s: number };
+}
+
+export type MapSpec = PassMap | CityMap;

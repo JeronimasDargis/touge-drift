@@ -1,6 +1,8 @@
 import type { CarSpec } from '../cars/spec';
-import { Autopilot } from './autopilot';
+import { Autopilot, type Gains } from './autopilot';
 import { NO_INPUT, type CarInput } from './car';
+import type { Line, Place } from './place';
+import type { Run } from './run';
 import { giveWay } from './traffic';
 import type { Track } from './track';
 import { defaultTuning, type Tuning } from './tuning';
@@ -13,30 +15,41 @@ function clamp(v: number, lo: number, hi: number): number {
 /** Side of the start line each car lines up on. */
 export const GRID = 1.9;
 
-/**
- * The other driver. Same physics and controls as the player, on stock tuning.
- * It stays in touch only by how hard it drives: braking earlier or later,
- * lifting on the straights, and waiting if the player is far behind.
- */
-export class Rival extends Vehicle {
-  private readonly track: Track;
+/** The other driver. Same physics and controls as the player, on stock tuning. */
+export abstract class Rival extends Vehicle {
   readonly spec: CarSpec;
   readonly pilot: Autopilot;
   /** Metres ahead of the player, negative behind. */
   gap = 0;
   finished = false;
-  private readonly torque: number;
+  protected readonly torque: number;
+
+  constructor(place: Place, line: Line, spec: CarSpec, gains: Partial<Gains> | undefined) {
+    super(place, line, defaultTuning(spec.tuning), spec);
+    this.spec = spec;
+    this.torque = this.car.tuning.engineTorque;
+    this.pilot = new Autopilot(gains);
+  }
+
+  abstract restart(): void;
+  abstract think(dt: number, player: Run, others: readonly Vehicle[], tuning: Tuning): CarInput;
+}
+
+/**
+ * The rival on a pass. It stays in touch only by how hard it drives: braking
+ * earlier or later, lifting on the straights, and waiting if the player is far
+ * behind.
+ */
+export class RoadRival extends Rival {
+  private readonly track: Track;
   private leading = true;
   private playerPace = 0;
   private crawling = 0;
   private lost = 0;
 
   constructor(track: Track, spec: CarSpec) {
-    super(track, track, defaultTuning(spec.tuning), spec);
+    super(track, track, spec, track.pilot(spec));
     this.track = track;
-    this.spec = spec;
-    this.torque = this.car.tuning.engineTorque;
-    this.pilot = new Autopilot(track.pilot(spec));
   }
 
   restart(): void {

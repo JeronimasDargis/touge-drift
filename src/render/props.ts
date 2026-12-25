@@ -6,7 +6,7 @@ import { faceted, glow, merge, noise, seeded, tinted, toon } from './toon';
 
 const CHUNK = 110;
 
-function cedar(): THREE.BufferGeometry {
+export function cedar(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const trunk = new THREE.CylinderGeometry(0.16, 0.26, 3, 5);
   trunk.translate(0, 1.2, 0);
@@ -25,7 +25,7 @@ function cedar(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-function broadleaf(): THREE.BufferGeometry {
+export function broadleaf(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const trunk = new THREE.CylinderGeometry(0.14, 0.24, 2.6, 5);
   trunk.translate(0, 1.1, 0);

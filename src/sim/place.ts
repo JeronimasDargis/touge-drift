@@ -56,6 +56,8 @@ export interface Wall {
 export interface Place {
   /** Updates a footing for a car now at (x, z). False means it is off the road altogether. */
   stand(x: number, z: number, at: Footing): boolean;
+  /** Whether corners can poke into the side of a car here, so its sides need checking too. */
+  readonly solid?: boolean;
   wall(x: number, z: number, from: Footing, out: Wall): Wall;
   /** Heading of the rail a car at (x, z) is against, given the wall it touched. */
   along(x: number, z: number, from: Footing, wall: Wall): number;
@@ -65,6 +67,11 @@ export interface Place {
   frame(x: number, z: number, from: Footing, back: number): { x: number; y: number; z: number };
   /** Direction of the road a distance ahead, or null if there is no telling. */
   ahead(from: Footing, distance: number): { tx: number; tz: number } | null;
+  /** Where a run begins. */
+  readonly start: { line: Line; s: number };
+  /** The best spot to put a car back on the road, clear of the others. */
+  recover(car: Footing & { car: { state: { x: number; z: number; yaw: number } } }, others: readonly Footing[]): { line: Line; s: number; offset: number; back: boolean };
+  finished(at: Footing): boolean;
   /** How much of the way to the finish is done, 0 to 1, or null if there is none. */
   progress(at: Footing): number | null;
 }

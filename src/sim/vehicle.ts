@@ -1,7 +1,7 @@
 import type { CarSpec } from '../cars/spec';
 import { Car, type CarInput, type Slope } from './car';
 import { Damage, type Blow } from './damage';
-import type { Footing, Line, Place } from './place';
+import type { Footing, Line, LinePosition, Place } from './place';
 import { collideWithRails, type RailContact } from './rails';
 import type { Tuning } from './tuning';
 
@@ -44,12 +44,12 @@ export class Vehicle implements Footing {
     this.car.faults = this.damage.faults;
   }
 
-  /** Stands the car still on its line, pointing along it. */
-  placeAt(s: number, offset = 0): void {
+  /** Stands the car still on its line, pointing along it or back the other way. */
+  placeAt(s: number, offset = 0, back = false): void {
     const p = this.line.at(s);
     const x = p.x + p.tz * offset;
     const z = p.z - p.tx * offset;
-    this.car.reset(x, z, Math.atan2(p.tx, p.tz));
+    this.car.reset(x, z, Math.atan2(p.tx, p.tz) + (back ? Math.PI : 0));
     this.s = s;
     this.offset = offset;
     this.y = p.y;
@@ -59,6 +59,14 @@ export class Vehicle implements Footing {
     this.slope.z = p.tz * p.grade;
     this.touchingRail = false;
     this.before = this.pose();
+  }
+
+  /** Where another car is, measured along this one's line. */
+  sight(o: Vehicle): LinePosition {
+    if (o.line === this.line) return o;
+    // Overhead, or underneath: not in the way.
+    if (Math.abs(o.y - this.y) > 3) return { s: this.s - 999, offset: 99 };
+    return this.line.locate(o.car.state.x, o.car.state.z);
   }
 
   /** First half of a step: the driver's input and the tyres. */

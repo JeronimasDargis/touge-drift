@@ -3,6 +3,7 @@ import { HOSHIGURE } from '../src/maps/hoshigure';
 import { PATROL } from '../src/cars/patrol';
 import { Autopilot } from '../src/sim/autopilot';
 import { NO_INPUT } from '../src/sim/car';
+import type { RoadPatrol } from '../src/sim/police';
 import { Run } from '../src/sim/run';
 import { FIXED_DT } from '../src/sim/stepper';
 import { Track } from '../src/sim/track';
@@ -37,7 +38,7 @@ describe('patrol cars', () => {
   it('park off the road, beside a bend, spread along the pass', () => {
     expect(track.layBys.length).toBeGreaterThanOrEqual(8);
     const run = start();
-    const parked = run.police!.patrols;
+    const parked = run.police!.patrols as readonly RoadPatrol[];
     for (const p of parked) {
       expect(Math.abs(p.offset) - p.car.chassis.halfWidth).toBeGreaterThan(track.rail);
       expect(Math.abs(p.offset) + p.car.chassis.halfWidth).toBeLessThan(track.railAt(p.s, p.bay.side));

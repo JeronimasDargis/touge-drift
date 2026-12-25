@@ -1,5 +1,8 @@
 import type { Area } from '../sim/damage';
+import { City } from '../sim/city';
 import type { Run } from '../sim/run';
+import { Track } from '../sim/track';
+import { Minimap, type Blip } from './minimap';
 import type { Step } from './menu';
 import type { Command } from '../input';
 
@@ -63,6 +66,8 @@ export class Hud {
   private card: Card = null;
   private readonly areas: [Area, SVGElement][] = [];
   private shown: Record<string, string> = {};
+  private readonly map: Minimap;
+  private lookLeft = 0;
 
   constructor(root: HTMLElement, act: (what: Command) => void) {
     this.act = act;
@@ -71,8 +76,10 @@ export class Hud {
       <div class="score"><small>Score</small><b data-id="total">0</b></div>
       <div class="run">
         <b data-id="time">0:00.00</b>
-        <div class="pass"><i data-id="progress"></i><u data-id="mark"></u></div>
+        <div class="pass" data-id="pass"><i data-id="progress"></i><u data-id="mark"></u></div>
         <small data-id="rival"></small>
+        <canvas class="map" data-id="map" hidden aria-label="Street map"></canvas>
+        <small data-id="street"></small>
       </div>
       <div class="drift" data-id="drift">
         <span data-id="points">0</span><em data-id="multiplier">×1</em>
@@ -109,6 +116,7 @@ export class Hud {
       <div class="card" data-id="card" hidden></div>`;
     root.querySelectorAll<HTMLElement>('[data-id]').forEach((e) => (this.el[e.dataset.id!] = e));
     root.querySelectorAll<SVGElement>('[data-area]').forEach((e) => this.areas.push([e.dataset.area as Area, e]));
+    this.map = new Minimap(this.el.map as HTMLCanvasElement);
     this.el.card.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
@@ -163,26 +171,29 @@ export class Hud {
     const facts = (list: [string, string][]): string =>
       `<div class="result">${list.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>`;
     const done = run.place.progress(run);
+    const roaming = run.place instanceof City;
+    const counts = roaming ? 'Your best drift still counts.' : '';
     const soFar = facts([
       ['Score', number.format(run.score.total)],
+      ...(roaming ? [['Best drift', number.format(run.score.best)] as [string, string]] : []),
       ...(done === null ? [] : [['Got as far as', `${Math.round(done * 100)}%`] as [string, string]]),
       ['Time', time(run.time)],
     ]);
     if (card === 'paused') {
-      e.innerHTML = `<h2>Paused</h2>${buttons([['Carry on', 'pause', 'P'], ['Start again', 'restart', 'Hold R']])}
+      e.innerHTML = `<h2>Paused</h2>${roaming ? soFar : ''}${buttons([['Carry on', 'pause', 'P'], ['Start again', 'restart', 'Hold R']])}
         <dl>${KEYS.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
         <p class="pad">Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A or right bumper is the handbrake, Y puts you back on the road, Start pauses, Back opens the menu when paused.</p>`;
     } else if (card === 'busted') {
       e.innerHTML = `<h2 class="bust">Busted</h2>
-        <p class="lead">The patrol stayed on your bumper too long. A busted run does not count towards your best score.</p>
+        <p class="lead">The patrol stayed on your bumper too long. ${counts || 'A busted run does not count towards your best score.'}</p>
         ${soFar}${again}`;
     } else if (card === 'wrecked') {
       e.innerHTML = `<h2 class="bust">Wrecked</h2>
-        <p class="lead">The car has taken all it can. The next run starts with a repaired one. A wrecked run does not count towards your best score.</p>
+        <p class="lead">The car has taken all it can. The next run starts with a repaired one. ${counts || 'A wrecked run does not count towards your best score.'}</p>
         ${soFar}${again}`;
     } else {
       const best = run.score.total >= bestRun && run.score.total > 0;
-      e.innerHTML = `<h2>${run.track.map.arrived}</h2>
+      e.innerHTML = `<h2>${run.place instanceof Track ? run.place.map.arrived : ''}</h2>
         ${facts([['Score', number.format(run.score.total)], ['Best drift', number.format(run.score.best)], ['Time', time(run.time)], ['Condition', `${condition(run)}%`]])}
         <p class="lead">${best ? 'Your best score here so far.' : `Your best score here is ${number.format(bestRun)}.`}</p>
         ${again}`;
@@ -228,10 +239,14 @@ export class Hud {
     const revs = Math.min(1, state.rpm / run.car.tuning.redline);
     this.el.revs.style.transform = `scaleX(${revs.toFixed(3)})`;
     this.el.revs.classList.toggle('red', revs > 0.92);
-    this.el.progress.style.transform = `scaleX(${(run.place.progress(run) ?? 0).toFixed(4)})`;
+    const done = run.place.progress(run);
+    this.el.pass.hidden = done === null;
+    this.el.progress.style.transform = `scaleX(${(done ?? 0).toFixed(4)})`;
+    this.roam(dt, run);
 
     const { rival } = run;
     this.el.mark.hidden = !rival;
+    if (!rival) this.text('rival', '');
     if (rival) {
       this.el.mark.style.left = `${((run.place.progress(rival) ?? 0) * 100).toFixed(2)}%`;
       const gap = Math.round(rival.gap);
@@ -250,6 +265,20 @@ export class Hud {
       this.text('multiplier', `×${score.multiplier}`);
     }
     if (this.toastLeft > 0 && (this.toastLeft -= dt) <= 0) this.el.toast.classList.remove('show');
+  }
+
+  /** In a city: the streets from above, and the name of this one. */
+  private roam(dt: number, run: Run): void {
+    const city = run.place instanceof City ? run.place : null;
+    this.map.show(city);
+    if (!city) return this.text('street', '');
+    const { x, z, yaw } = run.car.state;
+    const blips: Blip[] = [];
+    this.map.draw(x, z, yaw, blips);
+    this.lookLeft -= dt;
+    if (this.lookLeft > 0) return;
+    this.lookLeft = 0.25;
+    this.text('street', city.where(run));
   }
 
   /** How the car is: overall, where it is hurt, and what that is doing. */

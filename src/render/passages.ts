@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Scenery } from '../maps/spec';
 import type { Track } from '../sim/track';
 import type { Ground } from './ground';
 import { ribbon } from './road';
@@ -125,10 +126,7 @@ function bridge(track: Track, start: number, end: number, group: THREE.Group): v
 }
 
 /** Flat water with hard-edged glints, brightest under the moon. */
-export function buildWater(track: Track): THREE.Mesh | null {
-  const level = track.waterLevel;
-  if (level === null) return null;
-  const { fog, sky } = track.map.scenery;
+export function buildWater(level: number, x: number, z: number, { fog, sky }: Scenery): THREE.Mesh {
   const g = new THREE.PlaneGeometry(3000, 3000);
   g.rotateX(-Math.PI / 2);
   const m = new THREE.ShaderMaterial({
@@ -177,7 +175,6 @@ export function buildWater(track: Track): THREE.Mesh | null {
       }`,
   });
   const mesh = new THREE.Mesh(g, m);
-  const middle = track.at(track.length / 2);
-  mesh.position.set(middle.x, level, middle.z);
+  mesh.position.set(x, level, z);
   return mesh;
 }

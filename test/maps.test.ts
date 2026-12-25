@@ -30,6 +30,7 @@ it('the first pass is the road it has always been', () => {
 });
 
 for (const map of MAPS) {
+  if (map.kind !== 'pass') continue;
   describe(map.name, () => {
     const track = new Track(map);
 
