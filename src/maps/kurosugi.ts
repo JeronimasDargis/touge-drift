@@ -54,6 +54,8 @@ export const KUROSUGI: PassMap = {
   lamps: [],
   gates: [30, 639, 647, 655, 663, 671, 679, 687, 695],
   lanterns: 26,
+  // So many hairpins suit the patrol cars, so they take them more gently here.
+  police: { pace: 0.8 },
   scenery: {
     fog: { colour: 0x0d2430, near: 34, far: 250 },
     ambient: { sky: 0x62a0b4, ground: 0x1f3830, strength: 1.05 },

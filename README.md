@@ -44,10 +44,9 @@ Choose a map and a car in the main menu, then press Enter. The game remembers bo
 - **Hoshigure Pass:** 2.0 km. Fast sweepers, stacked hairpins, then esses to the valley floor.
 - **Kurosugi Drop:** 1.4 km. A narrower, steeper road through a cedar forest: nine hairpins in two tight stacks, with a row of shrine gates between them.
 - **Mizuhane Shore:** 2.2 km. A wide, fast road round a lake, made for long slides at speed, with a curving tunnel, an arch bridge and one slow bend.
-
 - **Akarigaura:** 6.7 km of streets, free roam. See below.
 
-Each pass is one data file in `src/maps`: its road as a list of straights and bends, plus its colours, trees and roadside objects. A map can also carry its own driving habits for the rival, where the usual ones would not slide. To add one, copy a file, change it and list it in `src/maps/index.ts`. The tests then check that it never crosses itself, that its rails have no gaps, and that both cars can drive it from top to bottom.
+Each pass is one data file in `src/maps`: its road as a list of straights and bends, plus its colours, trees and roadside objects. A map can also carry its own driving habits for the rival, where the usual ones would not slide. It can also set how hard its patrol cars corner, so a road full of hairpins is not theirs by default. To add one, copy a file, change it and list it in `src/maps/index.ts`. The tests then check that it never crosses itself, that its rails have no gaps, and that both cars can drive it from top to bottom.
 
 ### The city
 
